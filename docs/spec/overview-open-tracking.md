@@ -49,6 +49,7 @@
 | 写入方式 | `os.OpenFile(path, O_APPEND|O_CREATE|O_WRONLY, 0o600)` 单行 `Write`；`sync.Mutex` 保护；**不复用 `AuditLogger` / `AuditRecord` 闭集**（否则污染 `QueryAuditLog` 读侧） |
 | 写入口径 | 属 `docs/spec/data-atomic-write.md` 的「非 JSON 写入」append-only 豁免，**不走 `util.SaveJSON`**；整体覆盖型 JSON 仍须走原子写 |
 | 版本控制 | `.gitignore` 必须含 `data/overview_opens.log`；运行期日志**不入库**，判定证据经 `observation.md` / `decision.md` 落盘 |
+| **部署路径** | `NewAppServices(ctx, "data", ...)` 的 `dataDir` 是**相对路径**，按进程工作目录解析。桌面安装版实机路径为 `D:/Program Files/WorkBench/data/overview_opens.log`（2026-11-27 确认，非仓根 `data/`）；判定日读取必须用该绝对路径，否则读不到证据会按 D7 误判 No-Go |
 | 浏览器通道 | `main.go` 的 `RPCHiddenMethods` 为黑名单制且**不含** `RecordOverviewOpen`；桌面与浏览器经同一 App 方法落同一文件，避免双通道数据分裂 |
 | 隐私边界 | 方法只写一条无敏感字段记录、不返回明细；不触碰「他人 IP / token 明细只走桌面出口」红线 |
 | 扩展点 | 判 **Go** 后 T5 必须直接复用 `OverviewOpenLog` 扩展，不得另起一套计数定义，保证 T4 证据与 T5 数据可比 |
@@ -174,10 +175,11 @@ _ = f.Close()
 | 同值赋值不触发 watch 导致信箱残留 | 生产无真实误报路径；列为观察期后的口径澄清项，本轮不改 |
 | 持有浏览器 token 者可伪造记录 | C4 已授权，D7 异常次数兜底；判定日须核对 |
 | TTL 命中未单独构造单测 | 以「无新来源重复进入」覆盖同等语义；部署后手工核对 |
-| 运行期桌面/浏览器双通道落盘对照 | 子代理未重启 `workbench.exe` 实证；须用户部署后自测（AC13） |
+| 运行期桌面/浏览器双通道落盘对照 | 桌面安装版已实机确认日志生成于 `D:/Program Files/WorkBench/data/overview_opens.log`；浏览器访问模式同文件路径仍建议判定日前抽查（AC13） |
 
 ## 10. 修订记录
 
 | 日期 | 修订 | 依据 |
 |---|---|---|
 | 2026-11-27 | 初版：T4 收口评审，补齐七节跨层 code-spec | 任务 `11-24-dashboard-t4-go-no-go-gate` 收口 |
+| 2026-11-27 | §3.2 增补部署绝对路径（`dataDir` 相对进程工作目录，非仓根）；§9 更新实机验证状态 | 用户提供安装版日志路径，判定日 timer 同步改绝对路径 |

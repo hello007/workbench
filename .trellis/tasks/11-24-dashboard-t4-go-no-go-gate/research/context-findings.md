@@ -70,7 +70,7 @@
 - 三个显式入口：`ActivityBar.vue:15`（点击）、`Home.vue:604`（`openOverview` 快捷键）、`Home.vue:612-620`（`Alt+数字`）；被动入口 `useSessionState.js:78`（恢复）。
 - 工程硬约束：`data/` 写入走 `util.SaveJSON`（append-only 日志走既有豁免）、日志用 `log/slog`、`RPCHiddenMethods` 隐私面、覆盖率 service ≥76% / 前端 ≥70%、新增 service 须 `app_services.go` 两处装配、新增 App 方法须 `wailsjs` 两处同步。
 - 写码前须读：`docs/agent-resources/conventions/`（`index-convention.md` 入口）、`coding-error-handling.md`、`coding-vue-style.md`、`project-boundaries.md`、用户全局 `CLAUDE-编码原则.md`。
-- 排期机制：`cc-connect timer add --at "2026-12-14T09:07"`，已登记 ID `27550c82`；一次性用 timer，不用 cron。
+- 排期机制：`cc-connect timer add --at "2026-12-14T09:07"`，初建 ID `27550c82`（2026-11-26）；2026-11-27 因固化部署日志绝对路径重建为 `0df4efb0`。一次性用 timer，不用 cron。桌面安装版日志实机路径 `D:/Program Files/WorkBench/data/overview_opens.log`（`dataDir` 相对进程工作目录解析，非仓根）。
 - **实施子代理失败教训（2026-11-26）**：首轮 dispatch 因 12 条 jsonl 注入约 280KB spec 全文（含 `browser-channel.md` 116KB）+ 31KB PRD 触发 API 400「input length too long」，业务代码零落盘。收敛为 5 条小体积 spec（约 35KB）+ PRD 精简 + 分两批 dispatch。
 - **子代理中断前有效发现**：`OverviewView.spec.js` 的文件级 `vi.mock` 仅声明 `GetOverviewSnapshot`，新增 `RecordOverviewOpen` import 必须同步扩展该 mock，否则既有用例挂。
 
