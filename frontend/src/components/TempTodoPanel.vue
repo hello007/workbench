@@ -1,5 +1,55 @@
 <template>
   <div class="temp-todo-panel">
+    <!-- 左标签栏 + 右内容区：根节点保持纵向高度约束链，横向布局交给这一层 -->
+    <div class="todo-panel-layout">
+      <!-- 标签汇总取全部条目（含已完成）；多项选中按 AND 组合，与关键词再 AND -->
+      <aside class="tag-sidebar">
+        <div class="tag-sidebar-head">
+          <span class="tag-sidebar-title">标签</span>
+          <button
+            type="button"
+            class="tag-clear-btn"
+            data-action="clear-tags"
+            :disabled="!hasTagFilter"
+            @click="clearTags"
+          >清除</button>
+        </div>
+        <div class="tag-sidebar-list">
+          <div
+            class="tag-item"
+            :class="{ 'is-active': !hasTagFilter }"
+            data-action="all-tags"
+            @click="clearTags"
+          >
+            <span class="tag-item-name">全部</span>
+            <span class="tag-item-count">{{ todos.length }}</span>
+          </div>
+          <div
+            v-for="entry in allTags"
+            :key="entry.name"
+            class="tag-item"
+            :class="{ 'is-active': selectedTags.includes(entry.name) }"
+            data-action="tag-filter"
+            :data-tag="entry.name"
+            @click="toggleTag(entry.name)"
+          >
+            <span class="tag-item-name">{{ entry.name }}</span>
+            <span class="tag-item-count">{{ entry.count }}</span>
+          </div>
+          <div
+            class="tag-item"
+            :class="{ 'is-active': noTagOnly }"
+            data-action="no-tag-filter"
+            @click="toggleNoTag"
+          >
+            <span class="tag-item-name">无标签</span>
+            <span class="tag-item-count">{{ noTagCount }}</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧内容区：header 与 body 的 1000px 限宽 / 滚动行为保持不变 -->
+      <div class="todo-main-area">
     <!-- 顶部标题栏：风格对齐 AiFunctionPanel 的 .panel-header -->
     <div class="panel-header">
       <div class="panel-heading">
@@ -82,7 +132,8 @@
         </div>
 
         <div v-if="!pendingTodos.length" class="todo-empty">
-          <template v-if="keyword.trim()">没有匹配「{{ keyword.trim() }}」的待办</template>
+          <template v-if="hasTagFilter">没有匹配当前标签组合的待办</template>
+          <template v-else-if="keyword.trim()">没有匹配「{{ keyword.trim() }}」的待办</template>
           <template v-else>暂无待办，按 {{ quickShortcutTip }} 从剪贴板记一条</template>
         </div>
 
@@ -207,7 +258,8 @@
 
         <template v-if="showCompleted">
           <div v-if="!completedTodos.length" class="todo-empty">
-            还没有已完成的待办
+            <template v-if="hasTagFilter || keyword.trim()">没有匹配当前筛选条件的已完成待办</template>
+            <template v-else>还没有已完成的待办</template>
           </div>
           <div
             v-for="todo in completedTodos"
@@ -277,6 +329,8 @@
             </div>
           </div>
         </template>
+      </div>
+    </div>
       </div>
     </div>
 
@@ -425,6 +479,9 @@ const todos = ref([])
 const highlightedTodoId = ref('')
 const keyword = ref('')
 const showCompleted = ref(false)
+// 标签筛选：多选按 AND 组合，与关键词再 AND；「无标签」与其他标签互斥
+const selectedTags = ref([])
+const noTagOnly = ref(false)
 
 // 新建/编辑共用一份草稿态：creating=true 表示顶部新建卡片，editingId 非空表示行内编辑
 const creating = ref(false)
@@ -488,13 +545,54 @@ const importTruncated = computed(() =>
   (importParsed.value?.entries.length || 0) > IMPORT_PREVIEW_LIMIT
 )
 
+// 标签集合取全部条目（含已完成），按出现条数降序、同条数按名称码点升序
+const allTags = computed(() => {
+  const counts = new Map()
+  for (const todo of todos.value) {
+    for (const tag of todo.tags || []) {
+      if (tag) counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+})
+
+const noTagCount = computed(() => todos.value.filter(t => !(t.tags || []).length).length)
+const hasTagFilter = computed(() => noTagOnly.value || selectedTags.value.length > 0)
+
+// 标签项与「全部」共用：选中项再次点击取消，点普通标签即退出「无标签」口径
+const toggleTag = (tag) => {
+  noTagOnly.value = false
+  const next = new Set(selectedTags.value)
+  if (next.has(tag)) next.delete(tag)
+  else next.add(tag)
+  // Set 内部变更不触发响应式，须整体替换引用（与 expandedIDs 同口径）
+  selectedTags.value = [...next]
+}
+
+const toggleNoTag = () => {
+  noTagOnly.value = !noTagOnly.value
+  if (noTagOnly.value) selectedTags.value = []
+}
+
+// 「清除」与「全部」只清标签筛选，关键词保持不动
+const clearTags = () => {
+  selectedTags.value = []
+  noTagOnly.value = false
+}
+
 const filteredTodos = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return todos.value
-  return todos.value.filter(t => {
-    if (t.text.toLowerCase().includes(kw)) return true
-    return (t.tags || []).some(tag => tag.toLowerCase().includes(kw))
-  })
+  const byKeyword = kw
+    ? todos.value.filter(t => {
+      if (t.text.toLowerCase().includes(kw)) return true
+      return (t.tags || []).some(tag => tag.toLowerCase().includes(kw))
+    })
+    : todos.value
+  if (noTagOnly.value) return byKeyword.filter(t => !(t.tags || []).length)
+  if (!selectedTags.value.length) return byKeyword
+  return byKeyword.filter(t => selectedTags.value.every(tag => (t.tags || []).includes(tag)))
 })
 
 const pendingTodos = computed(() => filteredTodos.value.filter(t => !t.completedAt))
@@ -526,6 +624,9 @@ watch(
     uiStore.overviewDrillRequest = null
     if (!todoId) return
 
+    // 概览下钻目标可能被当前关键词/标签筛选挡住：先复位过滤面再重拉定位
+    keyword.value = ''
+    clearTags()
     await load()
     await nextTick()
     const el = panelBodyRef.value?.querySelector(`[data-todo-id="${todoId}"]`)
@@ -632,8 +733,9 @@ const confirmImport = async () => {
     const added = await AddTempTodos(items)
     ElMessage.success(`已导入 ${added} 条待办`)
     importDialogVisible.value = false
-    // 导入后清空搜索：否则新条目可能被当前关键词过滤掉，用户看不到结果
+    // 导入后清空搜索与标签筛选：否则新条目可能被当前过滤条件挡住，用户看不到结果
     keyword.value = ''
+    clearTags()
     await load()
   } catch (e) {
     handleError('导入待办失败: ', e)
@@ -927,8 +1029,9 @@ watch(() => uiStore.tempTodoChangeSeq, () => {
   load()
 })
 
-// 列表或搜索条件变化后重测截断（flush post 保证 DOM 已更新）
-watch([() => todos.value, keyword, expandedIDs], () => {
+// 列表、关键词、展开态、标签筛选变化后重测截断（flush post 保证 DOM 已更新）；
+// 标签筛选会换掉一批条目，不重测会让已卸载条目的 overflowIDs 残留
+watch([() => todos.value, keyword, expandedIDs, selectedTags, noTagOnly], () => {
   nextTick(refreshOverflow)
 }, { flush: 'post' })
 
@@ -966,6 +1069,160 @@ onMounted(async () => {
   flex-direction: column;
   background: var(--bg-primary);
   overflow: hidden;
+}
+
+/* 左标签栏 + 右内容区：根节点仍走纵向高度约束链，横向拆分由本层承担 */
+.todo-panel-layout {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+/* 右内容区内嵌原 header / body，二者的 1000px 限宽与滚动规则保持不变 */
+.todo-main-area {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tag-sidebar {
+  flex: 0 0 180px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.tag-sidebar-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-sm) var(--spacing-xs);
+}
+
+.tag-sidebar-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.tag-clear-btn {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tag-clear-btn:not(:disabled):hover {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.tag-clear-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 标签多时仅栏内滚动，头部与「清除」按钮固定 */
+.tag-sidebar-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--spacing-sm) var(--spacing-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tag-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-shrink: 0;
+  padding: 5px var(--spacing-sm);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.tag-item:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.tag-item.is-active {
+  background: var(--primary-bg);
+  color: var(--primary-color);
+  font-weight: 600;
+}
+
+.tag-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-item-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.tag-item.is-active .tag-item-count {
+  color: var(--primary-color);
+}
+
+/* 窄窗口折叠为顶部横向 chips：单行横向滚动、隐藏条数，避免挤压正文 */
+@media (max-width: 900px) {
+  .todo-panel-layout {
+    flex-direction: column;
+  }
+
+  .tag-sidebar {
+    flex: 0 0 auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .tag-sidebar-head {
+    padding: var(--spacing-xs) var(--spacing-sm) 0;
+  }
+
+  .tag-sidebar-list {
+    flex: 0 0 auto;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: var(--spacing-xs);
+    gap: var(--spacing-xs);
+  }
+
+  .tag-item-name {
+    flex: 0 0 auto;
+    max-width: 160px;
+  }
+
+  .tag-item-count {
+    display: none;
+  }
 }
 
 .panel-header {

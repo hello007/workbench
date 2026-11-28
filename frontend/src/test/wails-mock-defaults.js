@@ -620,6 +620,8 @@ export const WAILS_MOCK_E2E_EXTRA_RETURN_VALUES = {
   GetSettings: {},
   GetShellConfigs: [],
   GetAiFunctions: [],
+  // 通用补答续段：返回新任务 id，供 vitest 全局兜底基线使用；E2E 由补充表的事件描述符覆盖
+  RunAiAnswer: 'task-vitest-answer-1',
   GetAiConcurrencyStatus: { running: 0, queued: 0, max: 3 },
   GetFunctionUsageCounts: {},
   CheckForUpdate: null,
@@ -924,6 +926,32 @@ export const WAILS_MOCK_E2E_EXTRA_RETURN_VALUES = {
             ],
             summary: '审查 2 个文件，发现 4 个问题（1 严重 / 2 警告 / 1 提示）'
           }
+        }
+      }
+    ]
+  },
+  // RunAiAnswer 通用补答续段：返回新 taskId 并派发成功事件流（queued→started→output→done），
+  // 形状对齐 model.AiTaskRunResult；sessionId 非空，供补答段继续使用 --resume。
+  RunAiAnswer: {
+    __value__: 'task-e2e-answer-1',
+    __events__: [
+      { event: 'ai-task:queued', payload: { taskId: 'task-e2e-answer-1' } },
+      { event: 'ai-task:started', payload: { taskId: 'task-e2e-answer-1' } },
+      {
+        event: 'ai-task:output',
+        payload: { taskId: 'task-e2e-answer-1', text: '补答段已按补充回答继续执行。\n' }
+      },
+      {
+        event: 'ai-task:done',
+        payload: {
+          taskId: 'task-e2e-answer-1',
+          sessionId: 'session-e2e-answer-1',
+          exitCode: 0,
+          error: '',
+          output: '补答段已按补充回答继续执行。\n',
+          outputSize: 43,
+          outputFile: 'ai_task_history/task-e2e-answer-1.txt',
+          canceled: false
         }
       }
     ]

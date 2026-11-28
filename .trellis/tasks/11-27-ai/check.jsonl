@@ -1,0 +1,8 @@
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "检查新增 App.RunAiAnswer 是否同步 App.js/App.d.ts 两处，以及是否误改 model struct 导致 models.ts 未同步"}
+{"file": "docs/spec/ai-structured-output.md", "reason": "检查补答续段是否复用 --resume，是否误改 seed 白名单或 renderPrompt 默认值逻辑"}
+{"file": "docs/agent-resources/conventions/coding-vue-style.md", "reason": "检查 Vue 组件改动是否符合组件设计与编码规范"}
+{"file": "docs/agent-resources/conventions/testing-strategy.md", "reason": "检查单测断言是否可鉴别、是否覆盖 PRD 验收项的两条回归路径与补答失败边界"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "检查新增单测是否达标分层覆盖率门禁，是否为了通过而删断言或放宽阈值"}
+{"file": "docs/spec/e2e-testing.md", "reason": "检查 RunAiAnswer 默认值与事件时序、E2E mock 是否与后端真实形状一致"}
+{"file": "docs/spec/ai-structured-output.md", "reason": "检查取消态校验与续段 --json-schema 规避是否同步写入契约，AGENTS.md 钩子行是否合规"}
+{"file": ".trellis/tasks/11-27-ai/research/ai-function-interaction.md", "reason": "核对 §10 决策反转小节，避免研究建议被后续 agent 当作实现依据"}

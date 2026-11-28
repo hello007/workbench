@@ -1348,6 +1348,16 @@ func (s *AiFunctionService) GetAiTaskState(taskID string) *model.AiTaskState {
 	}
 }
 
+// IsTaskCanceled 查询任务是否已被用户取消（运行期 runtime 在册时判定，已清理返回 false）。
+// AiTaskState 无 Canceled 字段且 model/ 契约不新增字段，补答校验经本方法单独取终态，
+// 避免浏览器通道绕过前端 canAnswer 守卫直接续跑已取消会话。
+func (s *AiFunctionService) IsTaskCanceled(taskID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	task, ok := s.tasks[taskID]
+	return ok && task.canceled
+}
+
 // outputSnapshot 取输出尾部预览 + 完整大小 + 文件相对路径（持锁调用安全，读文件无写竞态——pumpOutput 持锁写）。
 // 预览读末尾 aiTaskOutputPreviewSize 字节；outputFile 为相对 data 目录路径（前端不直接用绝对路径）。
 func (s *AiFunctionService) outputSnapshot(task *aiTaskRuntime) (preview string, size int64, relFile string) {
@@ -1635,10 +1645,11 @@ func buildClaudeArgs(fn *model.AiFunction, resumeSessionID string) []string {
 	}
 	args = append(args, "--output-format", "stream-json", "--verbose")
 
-	// 方案 C：OutputSchema 非空时追加 --json-schema，claude 在 result 事件回 structured_output
+	// 方案 C：OutputSchema 非空且为主段时追加 --json-schema，claude 在 result 事件回 structured_output
 	// 字段严格符合 schema（tool use 机制，与自由文本 result 解耦，自由文本带 markdown 包裹不影响）。
-	// 空则不加，兼容现有 skill 零回归。
-	if len(fn.OutputSchema) > 0 {
+	// 续段（--resume）一律不追加：补答/后续段是自由文本问答，前端只渲染流式文本，
+	// 带 --json-schema 会把结果导向结构化输出工具，导致补答 Tab 无可见输出。
+	if resumeSessionID == "" && len(fn.OutputSchema) > 0 {
 		args = append(args, "--json-schema", string(fn.OutputSchema))
 	}
 

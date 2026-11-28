@@ -72,6 +72,26 @@ func TestBuildClaudeArgs_NoJsonSchema(t *testing.T) {
 	}
 }
 
+// TestBuildClaudeArgs_ResumeSkipsJsonSchema 续段（--resume）为自由文本问答，即便功能项配了
+// OutputSchema 也不追加 --json-schema，避免补答结果被导向结构化输出工具导致补答 Tab 无可见输出。
+func TestBuildClaudeArgs_ResumeSkipsJsonSchema(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}}}`)
+	fn := &model.AiFunction{ID: "f1", OutputSchema: schema}
+	args := buildClaudeArgs(fn, "sess-123")
+	resumeFound := false
+	for i, a := range args {
+		if a == "--resume" && i+1 < len(args) && args[i+1] == "sess-123" {
+			resumeFound = true
+		}
+		if a == "--json-schema" {
+			t.Errorf("续段不应追加 --json-schema，got %v", args)
+		}
+	}
+	if !resumeFound {
+		t.Errorf("续段应保留 --resume sess-123: %v", args)
+	}
+}
+
 // === defaultAiFunctions 新增 skill 测试 ===
 
 // TestDefaultAiFunctions_IncludesCommitMessage defaultAiFunctions 含 commit-message skill 配置项 + OutputSchema。

@@ -68,7 +68,21 @@
               <span v-if="sortByFrequency && usageCounts[f.id]" class="ai-card-count">{{ usageCounts[f.id] }} 次</span>
               <el-icon v-if="f.pinned" :size="14" class="ai-card-pin"><Star /></el-icon>
             </div>
-            <div class="ai-card-desc">{{ f.description }}</div>
+            <!-- 长描述展示层两行截断，全文经 title 悬浮可见；正文原样渲染，不改数据 -->
+            <div class="ai-card-desc" :title="f.description">{{ f.description }}</div>
+            <!-- 引导兜底：把功能命令与工作目录预填到 AI 对话输入框，由用户确认后自行发送。
+                 @click.stop 阻断冒泡，避免同时触发整卡的 openFunctionTab -->
+            <div class="ai-card-actions">
+              <el-button
+                size="small"
+                link
+                type="primary"
+                data-action="goto-ai-chat"
+                @click.stop="gotoAiChat(f)"
+              >
+                转到 AI 对话运行
+              </el-button>
+            </div>
           </div>
         </div>
       </div>
@@ -195,6 +209,26 @@
                 </div>
                 <pre>{{ t.output || '（等待输出…）' }}</pre>
               </div>
+              <!-- 通用补答续段：done 后拿到 sessionId 的任务可经 --resume 续同一会话回答上一步提问，
+                   如 /release 请求确认版本号。按会话可用性与运行态守卫，不按功能 id 白名单 -->
+              <div v-if="canAnswer(t)" class="answer-bar">
+                <el-input
+                  :model-value="answerDraftOf(t)"
+                  placeholder="输入对上一步提问的回答，继续该会话"
+                  size="small"
+                  @update:model-value="(v) => setAnswerDraft(t, v)"
+                />
+                <el-button
+                  size="small"
+                  type="primary"
+                  data-action="submit-answer"
+                  :disabled="!answerDraftOf(t).trim() || !!answerSubmitting[t.taskId]"
+                  :loading="!!answerSubmitting[t.taskId]"
+                  @click="submitAnswer(t)"
+                >
+                  继续回答
+                </el-button>
+              </div>
             </el-tab-pane>
           </el-tabs>
         </template>
@@ -220,12 +254,14 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { handleError } from '../utils/error'
 import * as Icons from '@element-plus/icons-vue'
 import { MagicStick, Search, Star } from '@element-plus/icons-vue'
 import {
   GetAiFunctions,
   RunAiFunction,
   RunAiFollowUp,
+  RunAiAnswer,
   CancelAiTask,
   GetAiConcurrencyStatus,
   GetFunctionUsageCounts,
@@ -367,6 +403,20 @@ const openFunctionTab = (f) => {
     openFuncs.value.push(f)
   }
   activeTabId.value = funcTabName(f.id)
+}
+
+// 「转到 AI 对话运行」引导兜底：把功能可运行入口与工作目录预填进 AI 对话输入框，
+// 只填不发送、不自动建会话，由用户确认工作目录后自行发送。
+// 纯 prompt 功能项（command 为空、由 params.promptTemplate 驱动）改填提示词模板，
+// 避免写入空命令导致兜底失效。
+// 经 uiStore.pushTodoPrompt 单点写入一次性信箱 { text, seq }，seq 由 store 单点
+// 递增，保证同功能连续两次点击也不被 AiChatPanel 的 watch 依赖比较去重；
+// 写入后再切面板，双重保证落到 AI 对话。
+// 不做 id 白名单：任何需要用户确认或追问的功能都可走同一入口。
+const gotoAiChat = (f) => {
+  const runnable = f.command || f.params?.promptTemplate || '（未配置命令或提示词模板）'
+  uiStore.pushTodoPrompt(`请在正确工作目录下继续：${runnable}\n工作目录：${f.cwd || '（未配置）'}`)
+  uiStore.activePanel = 'ai-chat'
 }
 
 // 功能 Tab 内点运行：主段复用同功能空闲任务 Tab（见 doRunMain），功能 Tab 保留可反复运行
@@ -571,6 +621,61 @@ const doRunFollowUp = async (task, followUp, params) => {
     refreshConcurrency()
   } catch (e) {
     ElMessage.error('启动后续段失败: ' + (e?.message || String(e)))
+  }
+}
+
+// ===== 通用补答续段 =====
+// 按 taskId 隔离草稿与提交态：同一面板可同时打开多个已完成任务 Tab，
+// 各自输入互不串扰；提交态同时用于按钮 loading 与函数入口防重复点击。
+const answerDrafts = ref({})
+const answerSubmitting = ref({})
+const answerDraftOf = (t) => answerDrafts.value[t.taskId] || ''
+const setAnswerDraft = (t, v) => {
+  answerDrafts.value = { ...answerDrafts.value, [t.taskId]: v }
+}
+// 仅 done 且拿到 sessionId 的任务可补答：排队/运行/已取消/失败/无会话均不展示入口。
+// 与同 Tab followup-bar 的失败态守卫保持一致；不按功能 id 白名单。
+const canAnswer = (t) => !t.running && !t.queued && !!t.sessionId && !t.canceled && !t.error
+
+const submitAnswer = async (t) => {
+  if (answerSubmitting.value[t.taskId]) return
+  if (!canAnswer(t)) return
+  const answer = answerDraftOf(t).trim()
+  if (!answer) return
+  answerSubmitting.value = { ...answerSubmitting.value, [t.taskId]: true }
+  try {
+    const taskId = await RunAiAnswer(t.taskId, answer)
+    // 补答段按后续段口径新开任务 Tab：completion 固定 none（不继承原任务完成动作），
+    // 沿用同功能 followUps 与 cwd，ai-task:* 事件按新 taskId 分流到该 Tab。
+    const fn = functions.value.find((f) => f.id === t.functionId)
+    tasks.value.push({
+      taskId,
+      functionId: t.functionId,
+      name: `${t.name} · 补答`,
+      prompt: answer,
+      output: '',
+      outputSize: 0,
+      outputFile: '',
+      tableExtracted: null,
+      truncated: false,
+      running: false,
+      queued: true,
+      error: '',
+      canceled: false,
+      sessionId: '',
+      metrics: null,
+      followUps: fn?.followUps || [],
+      completion: 'none',
+      cwd: t.cwd
+    })
+    activeTabId.value = taskId
+    refreshConcurrency()
+    setAnswerDraft(t, '')
+  } catch (e) {
+    // 失败不静默：统一经 ErrorFormatter → handleError 按 code 分流，文案附带兜底引导
+    handleError('补答启动失败（可点「转到 AI 对话运行」继续）: ', e)
+  } finally {
+    answerSubmitting.value = { ...answerSubmitting.value, [t.taskId]: false }
   }
 }
 
@@ -1028,6 +1133,30 @@ onBeforeUnmount(() => {
   line-height: 1.6;
   /* 与图标块右侧文字区对齐（34px 图标 + 10px 间距） */
   padding-left: 44px;
+  /* 长描述展示层两行截断，完整文本经 title 悬浮可见；正文原样渲染不改数据 */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* 「转到 AI 对话运行」引导入口：轻量文字按钮右对齐，不占用描述展示区 */
+.ai-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+/* 补答续段输入区：固定在输出区底部，flex-shrink:0 不参与 .task-output 剩余高度分配，
+   保持 .ai-main → .el-tab-pane → .task-output 的 flex 高度约束链不破 */
+.answer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-top: 8px;
+}
+.answer-bar :deep(.el-input) {
+  flex: 1;
+  min-width: 0;
 }
 .ai-main {
   flex: 1;

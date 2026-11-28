@@ -1,0 +1,10 @@
+{"file": "docs/spec/temp-todo.md", "reason": "a 标签栏不得改变临时待办数据格式、保留策略与 Markdown 导入解析规则；沿用现有标签 model 与 keyword 过滤口径"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "新增 App.RunAiAnswer 须同步 App.js/App.d.ts 两处；本任务不改 model struct，models.ts 零改动"}
+{"file": "docs/spec/ai-structured-output.md", "reason": "b3 补答续段复用 RunStage 的 --resume；需补「补答续段」小节并遵守 seed 白名单与 renderPrompt 现有约定"}
+{"file": "docs/agent-resources/conventions/coding-vue-style.md", "reason": "Vue 组件改动守组件设计与编码规范（响应式态、命名、注释密度、精准修改）"}
+{"file": "docs/agent-resources/conventions/testing-strategy.md", "reason": "新增单测须可鉴别、覆盖 PRD 验收项的两条回归路径与补答失败边界"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E mock 单一数据源、语义锚与 EventsOn 闭包注销；RunAiAnswer 默认值形状对齐后端返回"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "临时待办根元素 flex 约束链、窄窗口 chips 与 AI 卡片两行截断的纯展示层改动"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "新增单测不改阈值、不为覆盖率写无意义测试；service 76% 与前端 70% 门禁须复验"}
+{"file": "docs/spec/browser-channel.md", "reason": "RunAiAnswer 不列入 RPCHiddenMethods 的例外判据与浏览器通道既有行为"}
+{"file": ".trellis/tasks/11-27-ai/research/ai-function-interaction.md", "reason": "四种交互方案取证与影响面评估；§10 登记三处与最终实现相反的研究建议，不作实现依据"}

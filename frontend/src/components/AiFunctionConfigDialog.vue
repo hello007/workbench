@@ -515,6 +515,18 @@ const applyImport = async () => {
   try {
     await SaveAiFunctions(merged)
     functions.value = merged
+    // 导入整体替换列表后，导入前的编辑态深拷贝已失效：清空并按当前选中 id 重新载入，
+    // 避免后续 commitEditing() 把导入前旧值回写覆盖刚落盘的导入结果。
+    const currentId = selectedId.value
+    editing.value = null
+    editingSourceId.value = ''
+    rawJsonError.value = ''
+    const nextItem = merged.find((f) => f.id === currentId) || merged[0]
+    if (nextItem) {
+      select(nextItem.id)
+    } else {
+      selectedId.value = ''
+    }
     ElMessage.success(`导入完成：新增 ${p.new?.length || 0} 项，冲突覆盖 ${countOverwrite()} 项`)
     previewVisible.value = false
     emit('saved')
@@ -547,16 +559,21 @@ const load = async () => {
 watch(
   () => props.visible,
   (v) => {
-    if (v) {
-      selectedId.value = ''
-      editing.value = null
-      editingSourceId.value = ''
-      load()
+    if (!v) {
+      // 关闭前把编辑态写回列表，避免草稿停留在 editing 未进 functions
+      commitEditing()
+      return
     }
+    selectedId.value = ''
+    editing.value = null
+    editingSourceId.value = ''
+    load()
   }
 )
 
 const select = (id) => {
+  // 切换功能项（含点回当前项自身）前先回写，避免新输入的描述被列表旧值覆盖
+  commitEditing()
   selectedId.value = id
   editingSourceId.value = id
   const f = functions.value.find((x) => x.id === id)
@@ -566,10 +583,14 @@ const select = (id) => {
   addDirsText.value = (f.addDirs || []).join(', ')
   tagsText.value = (f.tags || []).join(', ')
   activeNames.value = ['params']
+  // 切换后原始 JSON 已同步为表单值，复位上一项残留的解析失败态
+  rawJsonError.value = ''
   syncRawFromForm()
 }
 
 const addNew = () => {
+  // 新增前回写当前编辑态，保留用户对上一项的未保存改动
+  commitEditing()
   const item = {
     id: '',
     name: '',
@@ -596,6 +617,9 @@ const addNew = () => {
   addDirsText.value = ''
   tagsText.value = ''
   activeNames.value = ['params']
+  // 切换编辑目标后原始 JSON 已同步为表单合法值，复位上一项残留的解析失败态，
+  // 否则 validateAll 会拿旧项的失败态误阻断新项的保存。
+  rawJsonError.value = ''
   syncRawFromForm()
 }
 
@@ -610,8 +634,34 @@ const locateEditingIndex = () => {
   return idx
 }
 
+// 编辑态回写单点：归一化文本框字段后按来源定位写回 functions。
+// 只回写不校验，切换功能项时允许存在未填完的中间态（校验统一在 validateAll）。
+const commitEditing = () => {
+  const item = editing.value
+  if (!item) return
+  item.id = (item.id || '').trim()
+  item.name = (item.name || '').trim()
+  item.command = (item.command || '').trim()
+  item.cwd = (item.cwd || '').trim()
+  item.addDirs = addDirsText.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+  item.tags = tagsText.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+  // params/followUps/env/mcp 已由子组件直接改 editing.value，followUps 兜底为 []
+  item.followUps = item.followUps || []
+  const idx = locateEditingIndex()
+  if (idx >= 0) {
+    functions.value[idx] = item
+  } else {
+    functions.value.push(item)
+  }
+  // 编辑态 ID 可能被改动，同步来源与选中 id，保证后续定位不漂移
+  editingSourceId.value = item.id
+  selectedId.value = item.id
+}
+
 const removeSelected = async () => {
   if (!editing.value) return
+  // 删除前回写编辑态，按改动后的 ID 定位待删项
+  commitEditing()
   const target = editing.value
   try {
     await ElMessageBox.confirm(`确定删除功能「${target.name || target.id}」？`, '删除确认', {
@@ -625,6 +675,8 @@ const removeSelected = async () => {
   editing.value = null
   selectedId.value = ''
   editingSourceId.value = ''
+  // 删除后无编辑目标，复位上一项残留的解析失败态，避免 validateAll 误阻断后续保存
+  rawJsonError.value = ''
 }
 
 // 表单 → 原始 JSON：四块字段任一变化即序列化；序列化结果与当前文本一致则不覆盖（避免 JSON 编辑时回写触发抖动）
@@ -663,7 +715,11 @@ const onRawJsonChange = () => {
     const parsed = JSON.parse(rawJsonText.value || '{}')
     if (editing.value) {
       editing.value.params = parsed.params ?? null
-      editing.value.followUps = parsed.followUps ?? []
+      // 原始 JSON 不校验 schema：过滤非对象 followUps 元素，否则
+      // FollowUpsEditor 的 v-for 读 fu.id 会直接渲染崩溃，用户拿到空白页而非提示
+      editing.value.followUps = Array.isArray(parsed.followUps)
+        ? parsed.followUps.filter((fu) => fu && typeof fu === 'object' && !Array.isArray(fu))
+        : []
       editing.value.env = parsed.env ?? null
       editing.value.mcp = parsed.mcp ?? null
     }
@@ -683,68 +739,137 @@ const collectErrors = () => {
   return errs
 }
 
-const save = async () => {
-  const item = editing.value
-  if (!item) {
-    // 未选中任何项也可保存（纯删除场景）
-    await doSave()
-    return
+// 保存前统一校验整个列表：原始 JSON 失败态与逐项字段错误都阻断保存，
+// 提示定位到「第 N 项（id）· 字段名」，避免只校验当前项漏掉其他项的非法值。
+const validateAll = () => {
+  if (rawJsonError.value) {
+    ElMessage.warning('原始 JSON 解析失败，请修正后再保存')
+    return false
   }
-  const id = (item.id || '').trim()
-  const name = (item.name || '').trim()
-  // 与后端 validateFunctions 对齐：ID/名称必填；斜杠命令与提示词模板至少一项非空；
-  // 工作目录选填（纯 prompt 功能不依赖项目级 skill 发现，空则继承父进程目录）。
-  if (!id || !name) {
-    ElMessage.warning('ID 与名称为必填')
-    return
+  const seenIds = new Set()
+  for (let i = 0; i < functions.value.length; i++) {
+    const f = functions.value[i]
+    if (!f || typeof f !== 'object') {
+      ElMessage.warning(`第 ${i + 1} 项不是有效配置对象`)
+      return false
+    }
+    const where = `第 ${i + 1} 项（${f.id || '未填 ID'}）`
+    if (!(f.id || '').trim()) {
+      ElMessage.warning(`${where} · ID 不能为空`)
+      return false
+    }
+    if (!(f.name || '').trim()) {
+      ElMessage.warning(`${where} · 名称不能为空`)
+      return false
+    }
+    const normalizedId = (f.id || '').trim()
+    if (seenIds.has(normalizedId)) {
+      ElMessage.warning(`${where} · ID「${f.id}」重复`)
+      return false
+    }
+    seenIds.add(normalizedId)
+    const hasCommand = (f.command || '').trim() !== ''
+    const hasTemplate = !!f.params && typeof f.params === 'object' &&
+      typeof f.params.promptTemplate === 'string' && f.params.promptTemplate.trim() !== ''
+    if (!hasCommand && !hasTemplate) {
+      ElMessage.warning(`${where} · 斜杠命令与「参数 → 提示词模板」至少填写一项`)
+      return false
+    }
+    for (let j = 0; j < (f.followUps || []).length; j++) {
+      const fu = f.followUps[j]
+      if (!fu || typeof fu !== 'object') {
+        ElMessage.warning(`${where} · followUps[${j}] 不是有效对象`)
+        return false
+      }
+      if (!(fu.label || '').trim()) {
+        ElMessage.warning(`${where} · followUps[${j}].label 不能为空`)
+        return false
+      }
+      if (fu.input?.type === 'form' && !(fu.input.promptTemplate || '').trim()) {
+        ElMessage.warning(`${where} · followUps[${j}].input 缺少 promptTemplate`)
+        return false
+      }
+    }
+    for (const [name, server] of Object.entries(f.mcp?.mcpServers || {})) {
+      if (!server || typeof server !== 'object') {
+        ElMessage.warning(`${where} · mcp server「${name}」不是有效对象`)
+        return false
+      }
+      const type = server.type || 'http'
+      if (type === 'http' && !(server.url || '').trim()) {
+        ElMessage.warning(`${where} · mcp server「${name}」http 类型须填 url`)
+        return false
+      }
+      if (type === 'stdio' && !(server.command || '').trim()) {
+        ElMessage.warning(`${where} · mcp server「${name}」stdio 类型须填 command`)
+        return false
+      }
+    }
   }
-  const hasCommand = (item.command || '').trim() !== ''
-  const hasTemplate =
-    !!item.params &&
-    typeof item.params === 'object' &&
-    typeof item.params.promptTemplate === 'string' &&
-    item.params.promptTemplate.trim() !== ''
-  if (!hasCommand && !hasTemplate) {
-    ElMessage.warning('斜杠命令与「参数 → 提示词模板」至少填写一项')
-    return
-  }
-  // id 唯一性：排除编辑项自身（editing 是深拷贝，列表中仍是旧 id）
-  const sourceIdx = locateEditingIndex()
-  const duplicated = functions.value.some((f, i) => f.id === id && i !== sourceIdx)
-  if (duplicated) {
-    ElMessage.warning(`ID「${id}」重复`)
-    return
-  }
-  // 字段级校验：失败定位到具体字段（如 followUps[1].label 不能为空）
+  // 当前选中项仍走子组件暴露的字段级校验，与上方逐项校验互为补充
   const errors = collectErrors()
   if (errors.length) {
     ElMessage.warning('配置校验失败：\n' + errors.join('\n'))
-    return
+    return false
   }
-  item.id = id
-  item.name = name
-  item.command = (item.command || '').trim()
-  item.cwd = (item.cwd || '').trim()
-  item.addDirs = addDirsText.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
-  item.tags = tagsText.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
-  // params/followUps/env/mcp 已被子组件直接改 editing.value，无需再赋值；followUps 兜底为 []
-  item.followUps = item.followUps || []
-  // 回写列表：选中项按来源 id 定位替换（addNew 场景 editing 即列表项，替换为幂等操作）；
-  // 找不到（如被导入流程替换）则追加，避免用户编辑丢失。
-  if (sourceIdx >= 0) {
-    functions.value[sourceIdx] = item
-  } else {
-    functions.value.push(item)
+  return true
+}
+
+const save = async () => {
+  try {
+    // 提交整个列表前先回写当前编辑态，再统一校验全部项
+    commitEditing()
+    if (!validateAll()) return
+    await doSave()
+  } catch (e) {
+    // 原始 JSON 可写入任意结构，回写/校验抛错时给出提示而非静默失败
+    ElMessage.error('保存配置失败: ' + (e?.message || String(e)))
   }
-  editingSourceId.value = item.id
-  selectedId.value = item.id
-  await doSave()
 }
 
 const doSave = async () => {
   saving.value = true
   try {
     await SaveAiFunctions(functions.value)
+    // 回读校验：逐字段确认提交值已落盘（后端加载时可能补回内置 seed skill，
+    // 故不按数组长度相等判定）。提交侧空值字段略过——后端加载会补
+    // permissionMode/timeoutMinutes/completion 默认值，全量比对会误判为未落盘。
+    let persisted
+    try {
+      persisted = (await GetAiFunctions()) || []
+    } catch (e) {
+      ElMessage.warning('配置已提交，但回读失败，请重新打开配置管理核对: ' + (e?.message || String(e)))
+      emit('saved')
+      return
+    }
+    const persistedById = new Map(persisted.map((f) => [f.id, f]))
+    // 对象键排序后序列化：原始 JSON 粘贴的对象键顺序与后端 struct 序列化顺序可能不同
+    const stable = (v) => {
+      if (Array.isArray(v)) return v.map(stable)
+      if (v && typeof v === 'object') {
+        return Object.keys(v).sort().reduce((acc, k) => { acc[k] = stable(v[k]); return acc }, {})
+      }
+      return v
+    }
+    const fields = [
+      'id', 'name', 'description', 'command', 'cwd', 'addDirs', 'tags',
+      'params', 'followUps', 'env', 'mcp', 'permissionMode', 'timeoutMinutes', 'completion'
+    ]
+    const mismatched = functions.value.some((f) => {
+      const hit = persistedById.get(f.id)
+      if (!hit) return true
+      return fields.some((k) => {
+        const submitted = f[k]
+        if (submitted === '' || submitted === null || submitted === undefined || submitted === 0) return false
+        return JSON.stringify(stable(hit[k])) !== JSON.stringify(stable(submitted))
+      })
+    })
+    if (mismatched) {
+      // 写入已成功，提示与事实一致；刷新父面板避免用户被引导重复写盘
+      ElMessage.warning('配置已提交，但回读值与提交值不一致，请重新打开配置管理核对')
+      emit('saved')
+      return
+    }
     ElMessage.success('配置已保存')
     emit('saved')
     emit('update:visible', false)
@@ -797,11 +922,17 @@ const doSave = async () => {
 .config-item-name {
   font-size: 13px;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .config-item-id {
   font-family: Consolas, 'Cascadia Code', 'Courier New', monospace;
   font-size: 11px;
   color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .add-btn {
   width: 100%;

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ElementPlus from 'element-plus'
 import AiFunctionConfigDialog from '../AiFunctionConfigDialog.vue'
@@ -79,7 +79,16 @@ const seedData = [
   }
 ]
 
-const saveAiFunctionsMock = vi.fn(() => Promise.resolve())
+// 模拟后端持久化：SaveAiFunctions 更新内存快照，GetAiFunctions 回读该快照，
+// 与真实「原子写后重新加载」语义一致，供 doSave 的回读校验使用。
+let persistedFunctions = null
+const saveAiFunctionsMock = vi.fn((list) => {
+  persistedFunctions = JSON.parse(JSON.stringify(list))
+  return Promise.resolve()
+})
+const getAiFunctionsMock = vi.fn(() =>
+  Promise.resolve(JSON.parse(JSON.stringify(persistedFunctions ?? seedData)))
+)
 const exportAiFunctionsMock = vi.fn(() =>
   Promise.resolve(JSON.stringify({ schemaVersion: 2, functions: seedData }, null, 2))
 )
@@ -110,9 +119,7 @@ const refreshDiscoveredMock = vi.fn(() => Promise.resolve(discoveredSkills))
 
 vi.mock('../../../wailsjs/go/main/App', () => ({
   GetClaudeDefaultModel: vi.fn(() => Promise.resolve('')),
-  // 每次返回深拷贝：组件会把返回值直接作为可编辑列表（push/替换），
-  // 共享同一数组会让用例间状态互相污染
-  GetAiFunctions: vi.fn(() => Promise.resolve(JSON.parse(JSON.stringify(seedData)))),
+  GetAiFunctions: (...args) => getAiFunctionsMock(...args),
   SaveAiFunctions: (...args) => saveAiFunctionsMock(...args),
   ExportAiFunctions: () => exportAiFunctionsMock(),
   ImportAiFunctions: (...args) => importPreviewMock(...args),
@@ -183,12 +190,18 @@ const findRawJsonArea = (wrapper) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  persistedFunctions = null
   vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
   vi.spyOn(ElMessage, 'success').mockImplementation(() => {})
   vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
   // ElMessageBox.confirm 默认放行（用户点「继续导出」）；个别用例 mockRejectedValue 测取消
   vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('')
 })
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+enableAutoUnmount(afterEach)
 
 describe('AiFunctionConfigDialog', () => {
   it('加载后列表显示四项 seed', async () => {
@@ -312,7 +325,7 @@ describe('AiFunctionConfigDialog', () => {
     expect(rawArea.element.value).toContain('确认并落盘')
   })
 
-  it('原始 JSON 解析失败标红且表单保持原值，保存不崩', async () => {
+  it('原始 JSON 解析失败时阻断保存并提示，弹窗保持打开', async () => {
     const wrapper = await createWrapper()
     await clickItem(wrapper, 'weekly-report')
     const rawArea = findRawJsonArea(wrapper)
@@ -322,9 +335,12 @@ describe('AiFunctionConfigDialog', () => {
     await flushPromises()
     expect(wrapper.find('.raw-error-msg').exists()).toBe(true)
     expect(wrapper.text()).toContain('JSON 解析失败')
-    // 保存走 editing.value（未被破坏），不崩
+    // 表单保持原值，但失败态未清除时不得落盘（避免「提示成功但值未变」）
     await clickSave(wrapper)
-    expect(saveAiFunctionsMock).toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalled()
+    expect(ElMessage.warning.mock.calls[0][0]).toContain('原始 JSON')
+    expect(saveAiFunctionsMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:visible')).toBeFalsy()
   })
 
   it('保存成功调用 SaveAiFunctions 并 emit saved', async () => {
@@ -643,5 +659,189 @@ describe('AiFunctionConfigDialog', () => {
     expect(renamed).toBeTruthy()
     // 原项未被覆盖
     expect(wrapper.findAll('.config-item').length).toBe(5)
+  })
+
+  // ---- 保存全部：编辑态即时回写、全量校验与回读校验 ----
+  it('关闭弹窗（visible 变 false）前把编辑态回写列表', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '关闭前未保存的描述'
+    await flushPromises()
+    // 重开弹窗会重新加载磁盘配置，此处锁定关闭前不把编辑态留在 editing 里
+    await wrapper.setProps({ visible: false })
+    await flushPromises()
+    expect(wrapper.vm.functions.find((f) => f.id === 'weekly-report').description)
+      .toBe('关闭前未保存的描述')
+  })
+
+  it('改描述后点回当前项自身再保存，payload 含新描述', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '周报配置的新描述'
+    await flushPromises()
+    // 点回当前项自身不应把刚输入的描述覆盖成列表旧值
+    await clickItem(wrapper, 'weekly-report')
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalledTimes(1)
+    const payload = saveAiFunctionsMock.mock.calls[0][0]
+    expect(payload.find((f) => f.id === 'weekly-report').description).toBe('周报配置的新描述')
+  })
+
+  it('改 A 项描述后切到 B 项再保存，A 的改动不丢', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = 'A 项修订后的描述'
+    await flushPromises()
+    await clickItem(wrapper, 'meeting-book')
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalledTimes(1)
+    const payload = saveAiFunctionsMock.mock.calls[0][0]
+    expect(payload.find((f) => f.id === 'weekly-report').description).toBe('A 项修订后的描述')
+  })
+
+  it('ID 重复时阻断保存，给出定位提示且弹窗不关闭', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.id = 'meeting-book'
+    await flushPromises()
+    await clickSave(wrapper)
+    expect(ElMessage.warning).toHaveBeenCalled()
+    expect(ElMessage.warning.mock.calls[0][0]).toContain('重复')
+    expect(saveAiFunctionsMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:visible')).toBeFalsy()
+  })
+
+  it('保存后回读不一致时提示已提交但不关闭弹窗，并刷新父面板', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '待回读校验的新描述'
+    await flushPromises()
+    // 模拟落盘后读回的仍是旧配置（值未生效）
+    getAiFunctionsMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(seedData)))
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalledTimes(1)
+    expect(ElMessage.warning).toHaveBeenCalled()
+    expect(ElMessage.warning.mock.calls.some((c) => String(c[0]).includes('回读值与提交值不一致'))).toBe(true)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    // 写入已成功，须刷新父面板，避免引导用户重复写盘
+    expect(wrapper.emitted('saved')).toBeTruthy()
+    expect(wrapper.emitted('update:visible')).toBeFalsy()
+  })
+
+  it('原始 JSON 解析失败后新增功能项，保存不被上一项残留失败态阻断', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    const rawArea = findRawJsonArea(wrapper)
+    await rawArea.setValue('{ not json')
+    await rawArea.trigger('blur')
+    await flushPromises()
+    expect(wrapper.find('.raw-error-msg').exists()).toBe(true)
+
+    const addBtn = wrapper.findAll('button').find((b) => b.text().includes('新增功能'))
+    await addBtn.trigger('click')
+    await flushPromises()
+    // 新项的原始 JSON 已同步为表单合法值，上一项的失败态不应残留
+    expect(wrapper.find('.raw-error-msg').exists()).toBe(false)
+
+    wrapper.vm.editing.id = 'new-one'
+    wrapper.vm.editing.name = '新功能'
+    wrapper.vm.editing.command = '/new'
+    await flushPromises()
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalled()
+  })
+
+  it('导入覆盖后保存不把导入前的编辑态旧值回写覆盖导入结果', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '导入前的草稿描述'
+    await flushPromises()
+    await clickImportConfig(wrapper)
+    wrapper.vm.conflictDecisions['weekly-report'] = 'overwrite'
+    await flushPromises()
+    const applyBtn = wrapper.findAll('button').find((b) => b.text().includes('确认导入'))
+    await applyBtn.trigger('click')
+    await flushPromises()
+    const imported = saveAiFunctionsMock.mock.calls.at(-1)[0]
+    expect(imported.find((f) => f.id === 'weekly-report').name).toBe('生成周报（导入）')
+
+    // 再点「保存全部」：导入前 editing 深拷贝不应回写覆盖刚落盘的导入值
+    await clickSave(wrapper)
+    const payload = saveAiFunctionsMock.mock.calls.at(-1)[0]
+    expect(payload.find((f) => f.id === 'weekly-report').name).toBe('生成周报（导入）')
+  })
+
+  it('删除功能项后保存不被上一项残留的解析失败态误阻断', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    const rawArea = findRawJsonArea(wrapper)
+    await rawArea.setValue('{ not json')
+    await rawArea.trigger('blur')
+    await flushPromises()
+    expect(wrapper.find('.raw-error-msg').exists()).toBe(true)
+
+    const deleteBtn = wrapper.findAll('button').find((b) => b.text().includes('删除该功能'))
+    await deleteBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.config-item').length).toBe(3)
+
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalled()
+  })
+
+  it('回读校验覆盖非 description 字段，命令被改写时同样拦截', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.command = '/ab-weekly-report-v2'
+    await flushPromises()
+    // 落盘后读回的 command 仍是旧值，仅比对 description 会漏过
+    getAiFunctionsMock.mockResolvedValueOnce(JSON.parse(JSON.stringify(seedData)))
+    await clickSave(wrapper)
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(ElMessage.warning.mock.calls.some((c) => String(c[0]).includes('回读值与提交值不一致'))).toBe(true)
+    expect(wrapper.emitted('saved')).toBeTruthy()
+    expect(wrapper.emitted('update:visible')).toBeFalsy()
+  })
+
+  it('原始 JSON 写入 null followUps 元素时过滤非法项，不渲染崩溃且可继续保存', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    const rawArea = findRawJsonArea(wrapper)
+    await rawArea.setValue('{"params":null,"followUps":[null],"env":null,"mcp":null}')
+    await rawArea.trigger('blur')
+    await flushPromises()
+
+    expect(wrapper.vm.editing.followUps).toEqual([])
+    await clickSave(wrapper)
+    expect(saveAiFunctionsMock).toHaveBeenCalled()
+    expect(ElMessage.success).toHaveBeenCalled()
+  })
+
+  it('保存全部后关闭再重开，配置管理可见落盘新值', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '落盘后的新描述'
+    await flushPromises()
+    await clickSave(wrapper)
+    expect(ElMessage.success).toHaveBeenCalled()
+
+    // 模拟父组件关闭弹窗后再次打开：重开走 load() 从磁盘快照重载
+    await wrapper.setProps({ visible: false })
+    await flushPromises()
+    await wrapper.setProps({ visible: true })
+    await flushPromises()
+    await clickItem(wrapper, 'weekly-report')
+    expect(wrapper.vm.editing.description).toBe('落盘后的新描述')
+  })
+
+  it('ID 仅尾部空格差异也判为重复', async () => {
+    const wrapper = await createWrapper()
+    wrapper.vm.functions[0].id = 'dup'
+    wrapper.vm.functions[1].id = 'dup '
+    await flushPromises()
+
+    await clickSave(wrapper)
+    expect(ElMessage.warning.mock.calls.some((c) => String(c[0]).includes('重复'))).toBe(true)
+    expect(saveAiFunctionsMock).not.toHaveBeenCalled()
   })
 })

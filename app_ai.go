@@ -193,6 +193,40 @@ func (a *App) RunAiFollowUp(taskID, followUpID string, params map[string]string)
 	return a.aiFuncSvc.RunStage(state.FunctionID, prompt, state.SessionID)
 }
 
+// RunAiAnswer 通用补答续段：任务 done 后用户直接输入任意文本，在原会话上 --resume 继续。
+// 与 RunAiFollowUp 不同，不要求 followUpID 命中功能项 FollowUps、不渲染模板，answer 即 prompt。
+// 校验集中在 validateAiAnswer：任务不存在/无会话 id/仍在运行或排队/已取消/空回答均拒绝，不启动进程。
+// 取消态由 service.IsTaskCanceled 单独取（AiTaskState 无该字段），浏览器通道同样受此约束。
+// 补答不等于批准：不自动放行确认类操作、不追加 --yes（如 /release 的 push 仍须用户显式确认）。
+func (a *App) RunAiAnswer(taskID, answer string) (string, error) {
+	state := a.aiFuncSvc.GetAiTaskState(taskID)
+	if err := validateAiAnswer(state, a.aiFuncSvc.IsTaskCanceled(taskID), answer); err != nil {
+		return "", err
+	}
+	return a.aiFuncSvc.RunStage(state.FunctionID, strings.TrimSpace(answer), state.SessionID)
+}
+
+// validateAiAnswer 补答前置校验（纯函数，便于单测覆盖各拒绝分支）。
+// 错误文案面向用户：任务态不可用一律引导「转到 AI 对话运行」，不静默失败。
+func validateAiAnswer(state *model.AiTaskState, canceled bool, answer string) error {
+	if state == nil {
+		return fmt.Errorf("任务不存在或已完成并关闭，无法继续回答，请点「转到 AI 对话运行」")
+	}
+	if state.SessionID == "" {
+		return fmt.Errorf("原任务无会话 id，无法继续回答，请点「转到 AI 对话运行」")
+	}
+	if state.Running || state.Queued {
+		return fmt.Errorf("任务仍在运行或排队中，请等待结果")
+	}
+	if canceled {
+		return fmt.Errorf("任务已取消，无法继续回答，请点「转到 AI 对话运行」")
+	}
+	if strings.TrimSpace(answer) == "" {
+		return fmt.Errorf("回答内容不能为空")
+	}
+	return nil
+}
+
 // CancelAiTask 取消运行中的任务（杀 claude 及其子进程树）
 func (a *App) CancelAiTask(taskID string) bool {
 	return a.aiFuncSvc.CancelAiTask(taskID)

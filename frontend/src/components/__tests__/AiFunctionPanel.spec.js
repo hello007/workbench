@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import AiFunctionPanel from '../AiFunctionPanel.vue'
 import AiFunctionRunner from '../AiFunctionRunner.vue'
 import { useUiStore } from '../../store/ui'
@@ -18,6 +18,7 @@ vi.mock('../../../wailsjs/runtime/runtime', () => ({
 
 const runAiFunctionMock = vi.fn(() => Promise.resolve('task-1'))
 const runAiFollowUpMock = vi.fn(() => Promise.resolve('task-2'))
+const runAiAnswerMock = vi.fn(() => Promise.resolve('task-3'))
 const openWithDefaultAppMock = vi.fn(() => Promise.resolve())
 const openInExplorerMock = vi.fn(() => Promise.resolve())
 const getAiTaskOutputMock = vi.fn(() => Promise.resolve('完整输出全文\n含多行'))
@@ -73,6 +74,7 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   ),
   RunAiFunction: (...args) => runAiFunctionMock(...args),
   RunAiFollowUp: (...args) => runAiFollowUpMock(...args),
+  RunAiAnswer: (...args) => runAiAnswerMock(...args),
   CancelAiTask: vi.fn(),
   GetAiConcurrencyStatus: vi.fn(() => Promise.resolve({ running: 0, queued: 0, max: 3 })),
   GetFunctionUsageCounts: vi.fn(() =>
@@ -94,13 +96,20 @@ const stubs = {
   'el-tabs': { template: '<div class="tabs"><slot /></div>', props: ['modelValue'] },
   'el-tab-pane': { template: '<div class="tab-pane"><slot /></div>', props: ['label', 'name'] },
   'el-tag': { template: '<span class="tag"><slot /></span>', props: ['size', 'type', 'effect'] },
-  'el-input': { template: '<input class="el-input" />', props: ['modelValue', 'placeholder', 'clearable', 'size', 'prefixIcon'] },
+  // 补答输入区用 setValue 模拟真实输入：声明 emits 后 onUpdate:modelValue 不走 $attrs，
+  // 由 input 事件 emit 触发组件写草稿（其余 el-input 用例仍通过 vm 直接赋值，不受影响）
+  'el-input': {
+    props: ['modelValue', 'placeholder', 'clearable', 'size', 'prefixIcon'],
+    emits: ['update:modelValue'],
+    template: '<input class="el-input" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+  },
   'el-switch': { template: '<span class="el-switch" />', props: ['modelValue'] },
   'el-tooltip': { template: '<span class="el-tooltip"><slot /></span>', props: ['content', 'placement'] },
-  // 声明 emits 后 click 监听器不进 $attrs，避免透传 onClick 与 $emit('click') 双触发
+  // 声明 emits 后 click 监听器不进 $attrs，避免透传 onClick 与 $emit('click') 双触发；
+  // 透传原生事件对象，使卡片「转到 AI 对话运行」的 @click.stop 修饰符能调用 stopPropagation
   'el-button': {
     emits: ['click'],
-    template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>'
+    template: '<button v-bind="$attrs" @click="$emit(\'click\', $event)"><slot /></button>'
   },
   'el-icon': { template: '<span><slot /></span>' },
   'el-table': {
@@ -164,6 +173,11 @@ beforeEach(() => {
   localStorage.clear()
   for (const k of Object.keys(eventHandlers)) delete eventHandlers[k]
 })
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+enableAutoUnmount(afterEach)
 
 describe('AiFunctionPanel', () => {
   it('渲染功能卡片列表', async () => {
@@ -617,5 +631,179 @@ describe('AiFunctionPanel', () => {
     await flushPromises()
     expect(wrapper2.vm.sortByFrequency).toBe(true)
     wrapper2.unmount()
+  })
+
+  // ===== b2 长描述截断 + b3 通用补答续段 / 引导兜底 =====
+
+  it('卡片描述带 title 保留完整长文本（含换行），正文不做富文本渲染', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    const longDesc = '版本发布说明与变更日志生成流程，' + '长描述'.repeat(40) + '\n第二行说明'
+    wrapper.vm.functions[0].description = longDesc
+    await flushPromises()
+    const desc = wrapper.findAll('.ai-card-desc')[0]
+    expect(desc.attributes('title')).toBe(longDesc)
+    expect(desc.text()).toBe(longDesc)
+  })
+
+  it('补答入口按会话与运行态显隐，且与既有后续段按钮并存', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    await runFromCard(wrapper, 0, {})
+    // 初始排队中且无 sessionId：隐藏
+    expect(wrapper.find('.answer-bar').exists()).toBe(false)
+    // 运行中：隐藏
+    eventHandlers['ai-task:started']({ taskId: 'task-1' })
+    await flushPromises()
+    expect(wrapper.find('.answer-bar').exists()).toBe(false)
+    // done 但未返回 sessionId：隐藏
+    eventHandlers['ai-task:done']({ taskId: 'task-1', error: '', canceled: false })
+    await flushPromises()
+    expect(wrapper.find('.answer-bar').exists()).toBe(false)
+    // done 且带 sessionId：显示，既有 followup-bar 同时保留
+    eventHandlers['ai-task:done']({ taskId: 'task-1', sessionId: 'sess-1', error: '', canceled: false })
+    await flushPromises()
+    expect(wrapper.find('.answer-bar').exists()).toBe(true)
+    expect(wrapper.find('.followup-bar').exists()).toBe(true)
+    // 已取消（即使有 sessionId）：隐藏
+    eventHandlers['ai-task:done']({ taskId: 'task-1', sessionId: 'sess-1', error: '', canceled: true })
+    await flushPromises()
+    expect(wrapper.find('.answer-bar').exists()).toBe(false)
+  })
+
+  it('空答案禁用提交，补答提交在途重复点击只调用一次 RunAiAnswer', async () => {
+    let resolveAnswer
+    runAiAnswerMock.mockImplementationOnce(() => new Promise((resolve) => { resolveAnswer = resolve }))
+    const wrapper = createWrapper()
+    await flushPromises()
+    await runFromCard(wrapper, 0, {})
+    eventHandlers['ai-task:done']({ taskId: 'task-1', sessionId: 'sess-1', error: '', canceled: false })
+    await flushPromises()
+
+    const submitBtn = wrapper.find('[data-action="submit-answer"]')
+    expect(submitBtn.attributes('disabled')).toBeDefined()
+    await wrapper.find('.answer-bar .el-input').setValue('  版本号 v1.0.7  ')
+    await flushPromises()
+    expect(wrapper.find('[data-action="submit-answer"]').attributes('disabled')).toBeUndefined()
+
+    // 第一次点击进入在途态，后续点击与直接重入都不得再发起请求
+    await submitBtn.trigger('click')
+    await submitBtn.trigger('click')
+    await wrapper.vm.submitAnswer(wrapper.vm.tasks[0])
+    expect(runAiAnswerMock).toHaveBeenCalledTimes(1)
+    expect(runAiAnswerMock).toHaveBeenCalledWith('task-1', '版本号 v1.0.7')
+
+    resolveAnswer('task-3')
+    await flushPromises()
+  })
+
+  it('提交补答成功后新开任务 Tab，completion 为 none 且字段按后续段口径初始化', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    await runFromCard(wrapper, 0, {})
+    eventHandlers['ai-task:done']({ taskId: 'task-1', sessionId: 'sess-1', error: '', canceled: false })
+    await flushPromises()
+    await wrapper.find('.answer-bar .el-input').setValue('版本号 v1.0.7')
+    await flushPromises()
+    await wrapper.find('[data-action="submit-answer"]').trigger('click')
+    await flushPromises()
+
+    expect(runAiAnswerMock).toHaveBeenCalledWith('task-1', '版本号 v1.0.7')
+    expect(wrapper.vm.tasks.length).toBe(2)
+    const answerTask = wrapper.vm.tasks[1]
+    expect(answerTask).toMatchObject({
+      taskId: 'task-3',
+      functionId: 'weekly-report',
+      name: '生成周报 · 补答',
+      prompt: '版本号 v1.0.7',
+      output: '',
+      outputSize: 0,
+      outputFile: '',
+      tableExtracted: null,
+      truncated: false,
+      running: false,
+      queued: true,
+      error: '',
+      canceled: false,
+      sessionId: '',
+      metrics: null,
+      completion: 'none',
+      cwd: 'D:\\proj'
+    })
+    expect(answerTask.followUps).toEqual([{ id: 'confirm', label: '确认落盘', promptTemplate: '落盘' }])
+    expect(wrapper.vm.activeTabId).toBe('task-3')
+    expect(wrapper.vm.answerDrafts['task-1']).toBe('')
+  })
+
+  it('RunAiAnswer 失败时弹出含引导文案的错误提示，不静默失败也不新增 Tab', async () => {
+    const errorSpy = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+    runAiAnswerMock.mockRejectedValueOnce(new Error('会话已失效'))
+    const wrapper = createWrapper()
+    await flushPromises()
+    await runFromCard(wrapper, 0, {})
+    eventHandlers['ai-task:done']({ taskId: 'task-1', sessionId: 'sess-1', error: '', canceled: false })
+    await flushPromises()
+    await wrapper.find('.answer-bar .el-input').setValue('继续')
+    await flushPromises()
+    await wrapper.find('[data-action="submit-answer"]').trigger('click')
+    await flushPromises()
+
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    expect(errorSpy.mock.calls[0][0]).toContain('会话已失效')
+    expect(errorSpy.mock.calls[0][0]).toContain('转到 AI 对话运行')
+    expect(wrapper.vm.tasks.length).toBe(1)
+  })
+
+  it('卡片「转到 AI 对话运行」写入一次性信箱并切到 ai-chat，不打开功能 Tab', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    const btn = wrapper.find('[data-action="goto-ai-chat"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await flushPromises()
+
+    const store = useUiStore()
+    expect(store.todoPromptRequest).toMatchObject({
+      text: '请在正确工作目录下继续：/ab-weekly-report\n工作目录：D:\\proj'
+    })
+    expect(store.todoPromptRequest.seq).toBeGreaterThan(0)
+    expect(store.activePanel).toBe('ai-chat')
+    // @click.stop 阻断冒泡，整卡的 openFunctionTab 不触发
+    expect(wrapper.vm.activeTabId).toBe('')
+    expect(wrapper.findAllComponents(AiFunctionRunner).length).toBe(0)
+  })
+
+  it('纯 prompt 功能项「转到 AI 对话运行」写入提示词模板而非空命令', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    wrapper.vm.gotoAiChat({
+      id: 'code-review',
+      command: '',
+      params: { promptTemplate: '审查 {{diff}} 并给出建议' },
+      cwd: 'D:\\proj'
+    })
+    await flushPromises()
+
+    const store = useUiStore()
+    expect(store.todoPromptRequest.text).toContain('审查 {{diff}} 并给出建议')
+    expect(store.todoPromptRequest.text).not.toContain('请在正确工作目录下继续：\n')
+    expect(store.todoPromptRequest.text).toContain('工作目录：D:\\proj')
+    expect(store.activePanel).toBe('ai-chat')
+  })
+
+  it('补答入口在任务失败（仍带 sessionId）时隐藏，与后续段按钮守卫一致', async () => {
+    const wrapper = createWrapper()
+    await flushPromises()
+    await runFromCard(wrapper, 0, {})
+    eventHandlers['ai-task:done']({
+      taskId: 'task-1',
+      sessionId: 'sess-1',
+      error: '执行超时（上限 10 分钟）',
+      canceled: false
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.answer-bar').exists()).toBe(false)
+    expect(wrapper.find('.followup-bar').exists()).toBe(false)
   })
 })

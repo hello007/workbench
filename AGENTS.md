@@ -227,6 +227,7 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 |个人看板 5 指标口径（M1 待收尾/M2 久未推进(默认7天)/M3 待办积压/M4 AI 成本/M5 成功率 canceled 不进分母）；M1–M3 快照不加时间窗，M4/M5 五档 今日/本周/近7/30/90（自然日边界含今天、无365、空值回落 week），前端只读 `ai.selected`；behind 标上次 fetch 近似、AI 历史 90天/2000条须标；统计后端算，概览与历史抽屉同源 `Stats`|[dashboard-metrics.md](docs/spec/dashboard-metrics.md)|
 |个人看板 T4 埋点：`validOverviewOpenSource` 白名单 `click`/`shortcut`/`alt` 单点；`overviewEntrySource` 消费即清；`data/overview_opens.log` append-only 禁复用 `AuditLogger`；`RecordOverviewOpen` 不进 `RPCHiddenMethods`|[overview-open-tracking.md](docs/spec/overview-open-tracking.md)|
 |E2E 可写目录禁落 Go 遍历范围：构建产物 `frontend/.e2e-dist`、工件 `.e2e-artifacts`（`.` 前缀 Go 跳过 `./...`），禁复用 `dist`/`test-results`；`frontend/go.mod` 反例（跨模块 embed 报错）；chat `started` 须先于 `output` 投递|[test-stability.md §9](docs/spec/test-stability.md)|
+|AI 通用补答 `RunAiAnswer`：`GetAiTaskState` 取 SessionID → `RunStage --resume`，校验走 `validateAiAnswer`+`IsTaskCanceled`；**禁自动批准/禁加 `--yes`**、**禁改 `model/`**；续段禁带 `--json-schema`；App 方法按跨层规则同步（`models.ts` 本次无变更），禁入 `RPCHiddenMethods`|[ai-structured-output.md](docs/spec/ai-structured-output.md)|
 ## 5. 项目长期记忆（docs/memory）
 
 项目长期记忆存放于 `docs/memory/`（git 版本管理，跨机器可用），**是唯一权威源**，user 级自动记忆目录已废弃（2026-10-20 迁移）。

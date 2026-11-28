@@ -65,15 +65,16 @@ export const useUiStore = defineStore('ui', () => {
     traceBlameRequest.value = { absPath, seq: traceBlameSeq }
   }
 
-  // 待办→AI 提示词信箱（临时待办二期）：TempTodoPanel「转提示词」写入，
-  // AiChatPanel watch seq 消费并追加到输入框。一次性信箱语义——消费即清空，不持久化。
-  // seq 单调递增：同一条目连续两次点击靠 seq 变化保证不被 watch 依赖比较去重丢失。
-  const todoPromptRequest = ref(null) // { text: '待办正文', seq: 1 }
+  // 待填入 AI 输入框的文本信箱：写入方为 TempTodoPanel「转提示词」与
+  // AiFunctionPanel「转到 AI 对话运行」，AiChatPanel watch seq 消费并追加到输入框。
+  // 一次性信箱语义——消费即清空，不持久化。seq 由本 store 单点递增：同一文本
+  // 连续两次写入靠 seq 变化保证不被 watch 依赖比较去重丢失。
+  const todoPromptRequest = ref(null) // { text: '待填入 AI 输入框的文本', seq: 1 }
   let todoPromptSeq = 0
 
   /**
-   * 写入待填入 AI 输入框的提示词（唯一写入入口：TempTodoPanel「转提示词」）
-   * @param {string} text 待办正文原文（空白内容忽略，不产生信箱事件）
+   * 写入待填入 AI 输入框的文本（两处写入方共用，seq 由本 store 单点递增）
+   * @param {string} text 待填入 AI 输入框的文本（空白内容忽略）
    */
   function pushTodoPrompt(text) {
     const value = String(text ?? '')
