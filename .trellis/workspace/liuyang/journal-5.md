@@ -1398,3 +1398,37 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 270: 临时待办标签栏默认只统计未完成待办
+
+**Date**: 2026-11-28
+**Task**: 临时待办标签栏默认只统计未完成待办
+**Branch**: `master`
+
+### Summary
+
+按用户确认的方案 1 实施：标签栏头部新增「含已完成」开关（默认关），tagSourceTodos 作为 allTags/noTagCount/全部计数唯一数据源，筛选行为零回归。trellis-check 复核 5 条发现全部收敛，其中 watch(allTags) 单点修复「待办完成后失效标签仍静默过滤」本轮引入缺陷。npm test 132 文件/3064 用例全绿、npm run build 成功、前端覆盖率 87.41/81.25/85.62/90.03% 均达标。README 与 docs/spec/temp-todo.md §9 同步；按两级分流判据未新增 AGENTS.md 关键规则行。任务 11-28-temp-todo-tag-filter-pending-only 已归档，未推送。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ddc86285` | (see git log) |
+| `7933df2a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

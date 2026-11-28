@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-5.md`
-- **Total Sessions**: 269
+- **Total Sessions**: 270
 - **Last Active**: 2026-11-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-5.md` | ~1400 | Active |
+| `journal-5.md` | ~1434 | Active |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
 | `journal-2.md` | ~1959 | Archived |
@@ -33,6 +33,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 270 | 2026-11-28 | 临时待办标签栏默认只统计未完成待办 | `ddc86285`, `7933df2a` | `master` |
 | 269 | 2026-11-28 | AI 补答续段交互优化：审核、修复与复核收尾 | `c8e87524`, `ceb6ecec`, `7c99255a` | `master` |
 | 268 | 2026-11-26 | T3 统一时间范围控件与数据口径标注 | `df928ff9`, `46e608e5` | `master` |
 | 267 | 2026-11-26 | T2 AI 成本口径统一与排行视图 | `3b5c1c9f` | `master` |
