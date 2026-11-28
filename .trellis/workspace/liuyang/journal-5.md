@@ -1363,3 +1363,38 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 269: AI 补答续段交互优化：审核、修复与复核收尾
+
+**Date**: 2026-11-28
+**Task**: AI 补答续段交互优化：审核、修复与复核收尾
+**Branch**: `master`
+
+### Summary
+
+三组只读子 agent 审核未提交变更后按推荐修复：P1 取消态校验（service.IsTaskCanceled）、P2 续段禁带 --json-schema、前端错误链路/配置弹窗回读/标签筛选/纯 prompt 引导、三份 spec 回归用例与文档两级分流。四门禁与覆盖率全绿（npm test 3055 用例、前端覆盖率 87.4/81.23/85.6/90.02%、后端 service 81.8%）。独立 trellis-check 复核发现两处本轮引入缺陷（回读 omitempty 空值误报、RunAiAnswer mock 表归属），已追加 fix 提交并复验。任务 11-27-ai 已归档；真机 /release 验证与 E2E 状态化回读待后续。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c8e87524` | (see git log) |
+| `ceb6ecec` | (see git log) |
+| `7c99255a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
