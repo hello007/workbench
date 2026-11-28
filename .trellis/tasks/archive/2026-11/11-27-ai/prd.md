@@ -2,15 +2,15 @@
 
 ## 目录
 
-1. [Goal](#goal)
-2. [Requirements](#requirements)
-3. [Acceptance Criteria](#acceptance-criteria)
-4. [Definition of Done](#definition-of-done)
-5. [Technical Approach](#technical-approach)
-6. [Decision (ADR-lite)](#decision-adr-lite)
-7. [Out of Scope](#out-of-scope)
-8. [Technical Notes](#technical-notes)
-9. [Research References](#research-references)
+1. [目标](#目标)
+2. [需求](#需求)
+3. [验收标准](#验收标准)
+4. [完成定义](#完成定义)
+5. [技术方案](#技术方案)
+6. [决策记录](#决策记录)
+7. [范围外](#范围外)
+8. [技术备注](#技术备注)
+9. [研究引用](#研究引用)
 
 ## 目标
 

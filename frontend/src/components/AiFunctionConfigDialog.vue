@@ -851,6 +851,14 @@ const doSave = async () => {
       }
       return v
     }
+    // 后端 struct 带 omitempty 的字段（tags / pinned / outputSchema）提交空值时回读会缺键；
+    // migrateFunction 又会补 permissionMode/timeoutMinutes/completion 默认值。
+    // 故统一「空」语义：提交侧为空即略过比对（后端省略或补默认值都不算丢值），
+    // 提交侧非空而回读侧为空才判为丢值，两侧均非空时逐字段严格比对。
+    const isEmptyValue = (v) =>
+      v === undefined || v === null || v === '' || v === 0 || v === false ||
+      (Array.isArray(v) && v.length === 0) ||
+      (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0)
     const fields = [
       'id', 'name', 'description', 'command', 'cwd', 'addDirs', 'tags',
       'params', 'followUps', 'env', 'mcp', 'permissionMode', 'timeoutMinutes', 'completion'
@@ -860,8 +868,10 @@ const doSave = async () => {
       if (!hit) return true
       return fields.some((k) => {
         const submitted = f[k]
-        if (submitted === '' || submitted === null || submitted === undefined || submitted === 0) return false
-        return JSON.stringify(stable(hit[k])) !== JSON.stringify(stable(submitted))
+        const readBack = hit[k]
+        if (isEmptyValue(submitted)) return false
+        if (isEmptyValue(readBack)) return true
+        return JSON.stringify(stable(readBack)) !== JSON.stringify(stable(submitted))
       })
     })
     if (mismatched) {

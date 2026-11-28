@@ -17,7 +17,7 @@ WorkBench AI 功能（`AiFunctionService.RunStage`）起 claude 子进程走 `--
 
 ```
 AiFunction.OutputSchema (json.RawMessage, 配置层)
-  ↓ buildClaudeArgs：OutputSchema 非 nil 追加 --json-schema <schema>
+  ↓ buildClaudeArgs：主段（resumeSessionID 为空）且 OutputSchema 非 nil 时追加 --json-schema <schema>
 claude 子进程
   ↓ result 事件 structured_output 字段
 streamEvent.StructuredOutput (json.RawMessage, service/ai_function.go)
@@ -34,7 +34,7 @@ wails-mock-defaults.js: done payload structuredOutput (测试单一数据源)
 ## 新增结构化 AI skill 步骤
 
 1. **model**：`AiFunction.OutputSchema` 字段已存在（json.RawMessage，`omitempty`），配 JSON schema 字面量
-2. **service**：`buildClaudeArgs` 自动追加 `--json-schema`（OutputSchema 非 nil），`parseStreamLine` 自动提取 `structured_output` —— **零新增 service 代码**
+2. **service**：`buildClaudeArgs` 在主段（`resumeSessionID == ""`）自动追加 `--json-schema`（OutputSchema 非 nil），`parseStreamLine` 自动提取 `structured_output` —— **零新增 service 代码**；`--resume` 续段一律不追加该 flag（见 §1.5）
 3. **wailsjs**：`AiFunction.outputSchema` / `AiTaskState.structuredOutput` 字段已同步（models.ts）；若新增 struct 字段须同步 `frontend/wailsjs/{App.js,App.d.ts,models.ts}` 三处（见 [cross-layer-contracts.md](cross-layer-contracts.md)）
 4. **前端消费**：`AiFunctionPanel.vue` 的 `onDone` 读 `result.structuredOutput` 渲染结构化面板（按功能定制：候选列表 / 问题清单 / 表格）；**PR1 只搭链路不消费，消费在 PR2/PR3**
 5. **测试**：`wails-mock-defaults.js` 的 done payload 加 `structuredOutput` 字段（单一数据源，vitest/E2E 共用）
@@ -175,7 +175,7 @@ func mergeMissingSeedSkills(funcs []*model.AiFunction) ([]*model.AiFunction, boo
 |---|---|---|
 | 触发内容 | 功能项 `FollowUps` 中按 `followUpID` 命中的预定义后续段 | 用户任意文本，不查配置、不渲染模板 |
 | prompt 来源 | `BuildFollowUpPrompt` 渲染 `PromptTemplate` 与 `Input` 参数 | `strings.TrimSpace(answer)` 原文直接作为 prompt |
-| 会话 | 两者均取 `state.SessionID` 走 `--resume`，同属 `RunStage` 逐段执行链 |
+| 会话 | 两者均取 `state.SessionID` 走 `--resume`，同属 `RunStage` 逐段执行链 | 同左 |
 | 前端入口 | 已配置后续段按钮 | 任务 Tab footer「继续回答」输入框 |
 
 两入口并存，会议表格视图隐藏 followup-bar 的现状不变；`EventsOn` 闭包注销、`ai-task:*` 按 taskId 分流沿用既有约定。
@@ -193,7 +193,7 @@ func mergeMissingSeedSkills(funcs []*model.AiFunction) ([]*model.AiFunction, boo
 | `answer` 去空白后为空 | 回答内容不能为空 | 提交禁用 / 提示 |
 | `--resume` 会话失效、补答段超时/取消/排队 | `RunStage` 原有错误链 | 运行期由 Tab 内 `error-text` 显示明确错误，引导入口为功能卡片常驻按钮 |
 
-**处置口径**：四类预期拒绝均为 `fmt.Errorf` 裸错误（无 `code`），经 `ErrorFormatter → handleError` 统一走 error 分支，文案自带「转到 AI 对话运行」引导；不做按 code 的差异化分流，也不新增错误码。补答段运行期失败不再另弹提示，避免与启动阶段文案重复。
+**处置口径**：五类预期拒绝均为 `fmt.Errorf` 裸错误（无 `code`），经 `ErrorFormatter → handleError` 统一走 error 分支；「转到 AI 对话运行」引导来自前端 `handleError` 的 prefix 与 `validateAiAnswer` 的部分错误文案，不做按 code 的差异化分流，也不新增错误码。补答段运行期失败不再另弹提示，避免与启动阶段文案重复。前端 `canAnswer` 另有 `!t.error` 守卫，主段失败时隐藏补答入口，与 `followup-bar` 口径一致。
 
 ### 1.3 范围与触发
 
@@ -255,7 +255,7 @@ func mergeMissingSeedSkills(funcs []*model.AiFunction) ([]*model.AiFunction, boo
 | service | `service/ai_function_structured_test.go` | `OutputSchema` 非空 + `resumeSessionID` 非空时保留 `--resume <sid>` 且**不**追加 `--json-schema` |
 | 前端 | `AiFunctionPanel.spec.js` | 入口显隐（含失败态）、空答案禁用、在途仅调用一次、新 Tab `completion==='none'`、失败提示含引导文案、引导按钮写 `todoPromptRequest` 且 `@click.stop`、纯 prompt 功能项引导写入 `PromptTemplate` |
 | 前端 | `AiFunctionConfigDialog.spec.js` | 回读校验覆盖非 `description` 字段、原始 JSON 非法结构归一化、关闭重开可见落盘值 |
-| E2E mock | `wails-mock-defaults.js` | `RunAiAnswer` 默认值形状对齐 `model.AiTaskRunResult`，`sessionId` 非空 |
+| E2E mock | `wails-mock-defaults.js` | 基础表登记 `RunAiAnswer` 供 vitest 全局兜底（返回值对齐 Go `string`）；补充表登记事件描述符，其 `ai-task:done` payload 对齐 `model.AiTaskRunResult`、`sessionId` 非空 |
 | 门禁 | 仓根 / `frontend/` | `go vet ./...`、`go test ./...`、`npm run build`、`npm test` 全绿 |
 
 **覆盖边界**：`RunAiAnswer → RunStage → buildClaudeArgs` 的 `SessionID` 传参链由 `app_ai.go` 静态契约保证；成功路径会真实启动 claude 子进程，不在单测内覆盖，参数组装层由 service 用例断言。
@@ -282,7 +282,7 @@ return a.aiFuncSvc.RunStage(state.FunctionID, strings.TrimSpace(answer), state.S
 
 ## 约束
 
-- `OutputSchema` 可选（nil 不加 `--json-schema` flag），兼容现有非结构化 skill 零回归
+- `OutputSchema` 可选（nil 不加 `--json-schema` flag），兼容现有非结构化 skill 零回归；**仅主段追加**，续段（`--resume`）为自由文本问答不追加（见 §1.5）
 - `structured_output` 仅在 result 事件出现（流式过程无法增量渲染 JSON）—— 流式 `assistant` 文本增量照推前端展示进度，完成后渲染结构化面板
 - `structured_output` 解析在后端（`parseStreamLine` 提取为 `json.RawMessage` 透传），前端只渲染不解析
 - `structured_output` 为空（未配 OutputSchema 或 result 无该字段）时 `json.RawMessage` 为 nil，前端判空降级展示原始文本

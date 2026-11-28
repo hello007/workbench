@@ -602,7 +602,9 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   ListPrompts: [],
   AddPrompt: { id: 'prompt-e2e', title: '', content: '', createdAt: 1735689600000, updatedAt: 1735689600000 },
   UpdatePrompt: null,
-  DeletePrompt: null
+  DeletePrompt: null,
+  // 通用补答续段：vitest 全局兜底基线（E2E 侧由补充表的事件描述符覆盖）
+  RunAiAnswer: 'task-vitest-answer-1'
 }
 
 /**
@@ -620,8 +622,6 @@ export const WAILS_MOCK_E2E_EXTRA_RETURN_VALUES = {
   GetSettings: {},
   GetShellConfigs: [],
   GetAiFunctions: [],
-  // 通用补答续段：返回新任务 id，供 vitest 全局兜底基线使用；E2E 由补充表的事件描述符覆盖
-  RunAiAnswer: 'task-vitest-answer-1',
   GetAiConcurrencyStatus: { running: 0, queued: 0, max: 3 },
   GetFunctionUsageCounts: {},
   CheckForUpdate: null,

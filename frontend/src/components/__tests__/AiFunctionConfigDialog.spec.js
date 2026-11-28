@@ -79,11 +79,24 @@ const seedData = [
   }
 ]
 
-// 模拟后端持久化：SaveAiFunctions 更新内存快照，GetAiFunctions 回读该快照，
-// 与真实「原子写后重新加载」语义一致，供 doSave 的回读校验使用。
+// 模拟后端持久化：SaveAiFunctions 更新内存快照，GetAiFunctions 回读该快照。
+// 与旧版「提交什么即回读什么」的镜像不同，这里复现真实 Go struct 往返语义：
+// omitempty 省略空数组/false 字段、migrateFunction 补默认字段，
+// 使回读校验类用例能鉴别真机行为而非恒真。
+const normalizeLikeBackend = (f) => {
+  const out = JSON.parse(JSON.stringify(f))
+  for (const k of ['tags', 'outputSchema']) {
+    if (Array.isArray(out[k]) && out[k].length === 0) delete out[k]
+  }
+  if (out.pinned === false) delete out.pinned
+  if (!out.permissionMode) out.permissionMode = 'bypassPermissions'
+  if (!out.timeoutMinutes) out.timeoutMinutes = 10
+  if (!out.completion) out.completion = 'none'
+  return out
+}
 let persistedFunctions = null
 const saveAiFunctionsMock = vi.fn((list) => {
-  persistedFunctions = JSON.parse(JSON.stringify(list))
+  persistedFunctions = JSON.parse(JSON.stringify(list)).map(normalizeLikeBackend)
   return Promise.resolve()
 })
 const getAiFunctionsMock = vi.fn(() =>
@@ -787,6 +800,39 @@ describe('AiFunctionConfigDialog', () => {
 
     await clickSave(wrapper)
     expect(saveAiFunctionsMock).toHaveBeenCalled()
+  })
+
+  it('提交空 tags 而后端 omitempty 省略该键时不误报，保存成功并关闭弹窗', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.description = '落盘后的新描述'
+    wrapper.vm.editing.tags = []
+    await flushPromises()
+    await clickSave(wrapper)
+
+    const submitted = saveAiFunctionsMock.mock.calls.at(-1)[0]
+    expect(submitted.find((f) => f.id === 'weekly-report').tags).toEqual([])
+    // 后端往返后空 tags 键被省略，回读校验仍须判为一致
+    const readBack = await getAiFunctionsMock()
+    expect(readBack.find((f) => f.id === 'weekly-report').tags).toBeUndefined()
+    expect(ElMessage.success).toHaveBeenCalled()
+    expect(wrapper.emitted('update:visible')).toBeTruthy()
+  })
+
+  it('后端迁移补齐默认字段时不误报，提交侧未填字段略过比对', async () => {
+    const wrapper = await createWrapper()
+    await clickItem(wrapper, 'weekly-report')
+    wrapper.vm.editing.permissionMode = ''
+    wrapper.vm.editing.completion = ''
+    await flushPromises()
+    await clickSave(wrapper)
+
+    const readBack = await getAiFunctionsMock()
+    const hit = readBack.find((f) => f.id === 'weekly-report')
+    expect(hit.permissionMode).toBe('bypassPermissions')
+    expect(hit.completion).toBe('none')
+    expect(ElMessage.success).toHaveBeenCalled()
+    expect(wrapper.emitted('update:visible')).toBeTruthy()
   })
 
   it('回读校验覆盖非 description 字段，命令被改写时同样拦截', async () => {

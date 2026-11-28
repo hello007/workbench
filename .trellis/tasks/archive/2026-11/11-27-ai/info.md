@@ -39,7 +39,18 @@
 | G3 / G9 | 回读校验扩为全字段比对、原始 JSON 非法结构入口归一化、`validateAll` null 防护 | 新增用例覆盖非 description 字段不一致、`[null]` 不渲染崩溃、关闭重开可见落盘值 |
 | G5 / S8 | 导入成功与概览下钻复位关键词与标签筛选、ID trim 判重、mousedown 不触发 | 新增三条待办面板用例 |
 | S7 | 三份 spec 统一 `afterEach(vi.restoreAllMocks)` + `enableAutoUnmount` | 全量 `npm test` 无未处理错误 |
-| G10–G16 文档 | README / spec / AGENTS.md / PRD / research / jsonl 同步 | 静态核对；`AGENTS.md:230` 实测 288 字符，按「钩子密集行 ≤350」合规 |
+| G16 文档 | README / spec / AGENTS.md / PRD / research / jsonl 同步 | 静态核对；`AGENTS.md:230` 实测 288 字符，按「钩子密集行 ≤350」合规 |
+
+## 3.1 独立复核追加修复（归档后）
+
+`trellis-check` 独立复核在归档完成后回报 2 个本轮修复引入的缺陷，已追加修复并复验：
+
+| 编号 | 级别 | 问题 | 修复 | 验证 |
+|---|---|---|---|---|
+| A | 阻断 | `model/ai_function.go:22` 的 `Tags` 带 `omitempty`：提交侧 `tags: []` 回读变 `undefined`，原比对逻辑恒判不一致，真机每次保存误报且不关闭弹窗；测试 mock 为提交即回读的镜像，无法鉴别 | `doSave` 引入 `isEmptyValue` 统一空语义（空数组/空对象/null/undefined/空串/0/false 等价），两侧皆空视为一致；单测 mock 改 `normalizeLikeBackend` 模拟真实 Go struct 往返（省略空 `tags`/`pinned`、补 `permissionMode`/`timeoutMinutes`/`completion` 默认值），新增鉴别用例断言「提交空 tags、回读缺键仍判成功并关闭弹窗」 | `npm test` 全量复验 |
+| B | 严重 | `RunAiAnswer` 被误登记在 `WAILS_MOCK_E2E_EXTRA_RETURN_VALUES`（基础表止于 `:606`），且同表 `:935` 重复键覆盖；`setup.js` 只读基础表，vitest 全局兜底缺该方法 | 基础表补登记 `RunAiAnswer: 'task-vitest-answer-1'`；删除补充表内重复项；`docs/spec/ai-structured-output.md` §1.8 修正形状措辞（返回值对齐 `string`、done payload 对齐 `AiTaskRunResult`） | `npm test` 全量复验 |
+
+同时修正由本轮改动产生的文档矛盾：spec 顶部链路 / 新增步骤 / 约束节补「仅主段追加 `--json-schema`」、§1.1 表格补第三列、§1.2「五类预期拒绝 + 引导来自前端 prefix + `!t.error` 守卫」、归档后 `prd.md` 目录锚点中文化。
 
 ## 4. 本轮未覆盖与待发起人确认
 
