@@ -1,0 +1,6 @@
+{"file": "docs/spec/temp-todo.md", "reason": "标签栏口径变更不得触碰数据模型、保留策略与导入导出契约；CompletedAt 指针语义是判定未完成条目的唯一依据"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "新增头部开关须守设计令牌、三列布局与窄窗口横向 chips 的既有约束链"}
+{"file": "docs/spec/e2e-testing.md", "reason": "新增交互须用 data-action 语义锚、单测 spy 生命周期与 mock 单一数据源，禁自造组件桩假绿"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "新增单测不改阈值、不为覆盖率写无意义测试，前端 70% 硬失败门禁须复验"}
+{"file": "docs/agent-resources/conventions/coding-vue-style.md", "reason": "Vue 组件改动守响应式态、命名与注释密度，精准修改不重构相邻代码"}
+{"file": "docs/agent-resources/conventions/testing-strategy.md", "reason": "新增单测须可鉴别，覆盖默认口径、含已完成口径、切换往返与选中标签失效清理"}

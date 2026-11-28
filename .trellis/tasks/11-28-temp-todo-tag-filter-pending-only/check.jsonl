@@ -1,0 +1,5 @@
+{"file": "docs/spec/temp-todo.md", "reason": "核对统计口径反转后未破坏待办/已完成分区、保留策略与导入导出解析"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "核对头部开关与窄窗口 chips 布局、字重梯度与色阶令牌"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核对新增单测使用语义锚、断言可鉴别、无硬编码下标与自造桩"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对新增用例是否达标前端 70% 门禁，未删断言或放宽阈值"}
+{"file": ".trellis/tasks/archive/2026-11/11-27-ai/prd.md", "reason": "上轮标签栏初版验收项与本次口径反转的回归基线，核对哪些断言需整体反转"}
