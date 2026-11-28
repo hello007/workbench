@@ -979,6 +979,7 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
   ]
 
   const tagItem = (wrapper, name) => wrapper.find(`[data-action="tag-filter"][data-tag="${name}"]`)
+  const scopeToggle = (wrapper) => wrapper.find('[data-action="toggle-include-completed"]')
   const searchInput = (wrapper) => wrapper.find('input.todo-search')
   const visibleIds = (wrapper) => wrapper.findAll('.todo-item').map(el => el.attributes('data-todo-id'))
   const pendingCount = (wrapper) => wrapper.find('.todo-section:not(.todo-section--done) .todo-count').text()
@@ -988,22 +989,163 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
     return mountPanel()
   }
 
-  it('标签栏汇总全部条目（含已完成）的标签并各带条数', async () => {
+  it('标签栏默认只统计未完成待办：归档标签不出现，各标签条数只计未完成条目', async () => {
     const wrapper = await mountWithTags()
 
     expect(tagItem(wrapper, '重构').exists()).toBe(true)
+    expect(tagItem(wrapper, '归档').exists()).toBe(false)
+    expect(tagItem(wrapper, '重构').find('.tag-item-count').text()).toBe('2')
+    expect(tagItem(wrapper, '前端').find('.tag-item-count').text()).toBe('1')
+    expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('1')
+    expect(wrapper.find('[data-action="all-tags"] .tag-item-count').text()).toBe('4')
+  })
+
+  it('默认口径下标签按出现条数降序、同条数按名称排序，不含已完成专属标签', async () => {
+    const wrapper = await mountWithTags()
+    const names = wrapper.findAll('[data-action="tag-filter"]').map(el => el.attributes('data-tag'))
+
+    expect(names).toEqual(['重构', '前端', '后端'])
+  })
+
+  it('开启「含已完成」后标签栏恢复全量口径，归档标签与各条数回到上一轮结果', async () => {
+    const wrapper = await mountWithTags()
+    await scopeToggle(wrapper).trigger('click')
+
+    expect(scopeToggle(wrapper).classes()).toContain('is-active')
     expect(tagItem(wrapper, '归档').exists()).toBe(true)
     expect(tagItem(wrapper, '重构').find('.tag-item-count').text()).toBe('3')
     expect(tagItem(wrapper, '归档').find('.tag-item-count').text()).toBe('1')
     expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('2')
     expect(wrapper.find('[data-action="all-tags"] .tag-item-count').text()).toBe('6')
+    expect(wrapper.findAll('[data-action="tag-filter"]').map(el => el.attributes('data-tag')))
+      .toEqual(['重构', '前端', '后端', '归档'])
   })
 
-  it('标签按出现条数降序、同条数按名称排序', async () => {
+  it('关闭「含已完成」恢复默认口径，开启→关闭往返不残留状态', async () => {
     const wrapper = await mountWithTags()
-    const names = wrapper.findAll('[data-action="tag-filter"]').map(el => el.attributes('data-tag'))
+    await scopeToggle(wrapper).trigger('click')
+    await scopeToggle(wrapper).trigger('click')
 
-    expect(names).toEqual(['重构', '前端', '后端', '归档'])
+    expect(scopeToggle(wrapper).classes()).not.toContain('is-active')
+    expect(tagItem(wrapper, '归档').exists()).toBe(false)
+    expect(tagItem(wrapper, '重构').find('.tag-item-count').text()).toBe('2')
+    expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('1')
+    expect(wrapper.find('[data-action="all-tags"] .tag-item-count').text()).toBe('4')
+  })
+
+  it('开启含已完成时选中归档标签，关闭开关后自动清除该不可见选中项', async () => {
+    const wrapper = await mountWithTags()
+    await openCompleted(wrapper)
+    await scopeToggle(wrapper).trigger('click')
+    await tagItem(wrapper, '归档').trigger('click')
+
+    expect(wrapper.vm.selectedTags).toEqual(['归档'])
+    expect(visibleIds(wrapper)).toEqual(['d1'])
+
+    await scopeToggle(wrapper).trigger('click')
+
+    expect(tagItem(wrapper, '归档').exists()).toBe(false)
+    expect(wrapper.vm.selectedTags).toEqual([])
+    expect(wrapper.find('[data-action="all-tags"]').classes()).toContain('is-active')
+    expect(visibleIds(wrapper)).toEqual(['t1', 't2', 't3', 't4', 'd1', 'd2'])
+  })
+
+  it('切回默认口径时只剔除失效标签，同时选中的未完成标签仍保留筛选', async () => {
+    const wrapper = await mountWithTags()
+    await openCompleted(wrapper)
+    await scopeToggle(wrapper).trigger('click')
+    await tagItem(wrapper, '重构').trigger('click')
+    await tagItem(wrapper, '归档').trigger('click')
+    expect(wrapper.vm.selectedTags).toEqual(['重构', '归档'])
+
+    await scopeToggle(wrapper).trigger('click')
+
+    expect(wrapper.vm.selectedTags).toEqual(['重构'])
+    expect(tagItem(wrapper, '重构').classes()).toContain('is-active')
+    expect(visibleIds(wrapper)).toEqual(['t1', 't2', 'd1'])
+  })
+
+  it('切回默认口径且无标签计数归零时，清除「无标签」选中态', async () => {
+    // 让全部未完成条目都带标签、仅已完成条目无标签：默认口径 noTagCount 为 0
+    mocks.list.mockResolvedValue(tagFilterTodos().map(todo =>
+      todo.id === 't4' ? { ...todo, tags: ['杂项'] } : todo
+    ))
+    const wrapper = await mountPanel()
+    await scopeToggle(wrapper).trigger('click')
+    await wrapper.find('[data-action="no-tag-filter"]').trigger('click')
+    expect(wrapper.vm.noTagOnly).toBe(true)
+
+    await scopeToggle(wrapper).trigger('click')
+
+    expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('0')
+    expect(wrapper.vm.noTagOnly).toBe(false)
+    expect(wrapper.find('[data-action="all-tags"]').classes()).toContain('is-active')
+  })
+
+  it('切回默认口径且仍有未完成无标签条目时，保留「无标签」选中态', async () => {
+    const wrapper = await mountWithTags()
+    await openCompleted(wrapper)
+    await scopeToggle(wrapper).trigger('click')
+    await wrapper.find('[data-action="no-tag-filter"]').trigger('click')
+    expect(wrapper.vm.noTagOnly).toBe(true)
+    expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('2')
+
+    // 默认口径仍有 t4 这条未完成无标签条目，计数 1 > 0，选中态不得被无条件清除
+    await scopeToggle(wrapper).trigger('click')
+
+    expect(wrapper.find('[data-action="no-tag-filter"] .tag-item-count').text()).toBe('1')
+    expect(wrapper.vm.noTagOnly).toBe(true)
+    expect(wrapper.find('[data-action="no-tag-filter"]').classes()).toContain('is-active')
+    expect(visibleIds(wrapper)).toEqual(['t4', 'd2'])
+  })
+
+  it('默认口径选中标签后相关待办标记完成，标签从栏消失时自动清除失效选中态', async () => {
+    const wrapper = await mountWithTags()
+    await tagItem(wrapper, '重构').trigger('click')
+    expect(wrapper.vm.selectedTags).toEqual(['重构'])
+    expect(visibleIds(wrapper)).toEqual(['t1', 't2'])
+
+    // 开启「含已完成」时标签集合是超集，watch 触发但不得误清仍可见的选中项
+    await scopeToggle(wrapper).trigger('click')
+    expect(wrapper.vm.selectedTags).toEqual(['重构'])
+    await scopeToggle(wrapper).trigger('click')
+    expect(wrapper.vm.selectedTags).toEqual(['重构'])
+
+    // 后端把带「重构」的两条未完成待办都标记为已完成：重拉后默认口径里该标签不再出现
+    mocks.list.mockResolvedValue(tagFilterTodos().map(todo =>
+      todo.id === 't1' || todo.id === 't2' ? { ...todo, completedAt: now - 50 } : todo
+    ))
+    await wrapper.find('.todo-item[data-todo-id="t1"] .el-checkbox input').trigger('change')
+    await flushPromises()
+
+    expect(mocks.setCompleted).toHaveBeenCalledWith('t1', true)
+    expect(tagItem(wrapper, '重构').exists()).toBe(false)
+    expect(wrapper.vm.selectedTags).toEqual([])
+    expect(wrapper.find('[data-action="all-tags"]').classes()).toContain('is-active')
+    expect(visibleIds(wrapper)).toEqual(['t3', 't4'])
+  })
+
+  it('开启含已完成只改统计范围，点归档标签仍同时过滤待办区与已完成区', async () => {
+    const wrapper = await mountWithTags()
+    await openCompleted(wrapper)
+    await scopeToggle(wrapper).trigger('click')
+    await tagItem(wrapper, '归档').trigger('click')
+
+    expect(pendingCount(wrapper)).toBe('0')
+    expect(doneCount(wrapper)).toBe('1')
+    expect(visibleIds(wrapper)).toEqual(['d1'])
+  })
+
+  it('「含已完成」开关仅 @click 单入口，mousedown 不切换统计范围', async () => {
+    const wrapper = await mountWithTags()
+    await scopeToggle(wrapper).trigger('mousedown')
+
+    expect(scopeToggle(wrapper).classes()).not.toContain('is-active')
+    expect(tagItem(wrapper, '归档').exists()).toBe(false)
+
+    await scopeToggle(wrapper).trigger('click')
+    expect(scopeToggle(wrapper).classes()).toContain('is-active')
+    expect(tagItem(wrapper, '归档').exists()).toBe(true)
   })
 
   it('点击单个标签后只显示含该标签的待办', async () => {
@@ -1130,8 +1272,9 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
     expect(visibleIds(wrapper)).toEqual(['t1', 't2'])
   })
 
-  it('导入成功后清除标签筛选与关键词，避免新条目被当前过滤条件挡住', async () => {
+  it('导入成功后清除标签筛选与关键词，保留「含已完成」统计范围', async () => {
     const wrapper = await mountWithTags()
+    await scopeToggle(wrapper).trigger('click')
     await tagItem(wrapper, '重构').trigger('click')
     await searchInput(wrapper).setValue('甲')
     expect(wrapper.vm.selectedTags).toEqual(['重构'])
@@ -1149,14 +1292,17 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
     expect(mocks.addMany).toHaveBeenCalled()
     expect(wrapper.vm.selectedTags).toEqual([])
     expect(wrapper.vm.keyword).toBe('')
+    expect(scopeToggle(wrapper).classes()).toContain('is-active')
+    expect(wrapper.find('[data-action="all-tags"] .tag-item-count').text()).toBe('6')
   })
 
-  it('概览下钻清除标签筛选与关键词，避免目标被当前过滤条件挡住', async () => {
+  it('概览下钻清除标签筛选与关键词，保留「含已完成」统计范围', async () => {
     // jsdom 未实现 scrollIntoView，局部补桩避免下钻定位抛未处理拒绝
     const scrollIntoView = vi.fn()
     Element.prototype.scrollIntoView = scrollIntoView
     try {
       const wrapper = await mountWithTags()
+      await scopeToggle(wrapper).trigger('click')
       await tagItem(wrapper, '重构').trigger('click')
       await searchInput(wrapper).setValue('甲')
 
@@ -1166,6 +1312,8 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
 
       expect(wrapper.vm.selectedTags).toEqual([])
       expect(wrapper.vm.keyword).toBe('')
+      expect(scopeToggle(wrapper).classes()).toContain('is-active')
+      expect(wrapper.find('[data-action="all-tags"] .tag-item-count').text()).toBe('6')
       expect(store.overviewDrillRequest).toBeNull()
       expect(scrollIntoView).toHaveBeenCalled()
     } finally {

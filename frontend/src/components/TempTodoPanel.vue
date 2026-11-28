@@ -2,17 +2,28 @@
   <div class="temp-todo-panel">
     <!-- 左标签栏 + 右内容区：根节点保持纵向高度约束链，横向布局交给这一层 -->
     <div class="todo-panel-layout">
-      <!-- 标签汇总取全部条目（含已完成）；多项选中按 AND 组合，与关键词再 AND -->
+      <!-- 标签栏默认只统计未完成待办（开关可纳入已完成），标签筛选仍按 AND 组合与关键词再 AND -->
       <aside class="tag-sidebar">
         <div class="tag-sidebar-head">
           <span class="tag-sidebar-title">标签</span>
-          <button
-            type="button"
-            class="tag-clear-btn"
-            data-action="clear-tags"
-            :disabled="!hasTagFilter"
-            @click="clearTags"
-          >清除</button>
+          <div class="tag-sidebar-head-actions">
+            <button
+              type="button"
+              class="tag-scope-btn"
+              :class="{ 'is-active': includeCompleted }"
+              data-action="toggle-include-completed"
+              :aria-pressed="includeCompleted"
+              title="统计范围包含已完成条目"
+              @click="includeCompleted = !includeCompleted"
+            >含已完成</button>
+            <button
+              type="button"
+              class="tag-clear-btn"
+              data-action="clear-tags"
+              :disabled="!hasTagFilter"
+              @click="clearTags"
+            >清除</button>
+          </div>
         </div>
         <div class="tag-sidebar-list">
           <div
@@ -22,7 +33,7 @@
             @click="clearTags"
           >
             <span class="tag-item-name">全部</span>
-            <span class="tag-item-count">{{ todos.length }}</span>
+            <span class="tag-item-count">{{ tagSourceTodos.length }}</span>
           </div>
           <div
             v-for="entry in allTags"
@@ -482,6 +493,9 @@ const showCompleted = ref(false)
 // 标签筛选：多选按 AND 组合，与关键词再 AND；「无标签」与其他标签互斥
 const selectedTags = ref([])
 const noTagOnly = ref(false)
+// 标签栏统计范围：默认只统计未完成待办，开启后恢复全量口径（含已完成）。
+// 只影响标签汇总与条数，筛选行为不变——点标签仍同时过滤待办区与已完成区。
+const includeCompleted = ref(false)
 
 // 新建/编辑共用一份草稿态：creating=true 表示顶部新建卡片，editingId 非空表示行内编辑
 const creating = ref(false)
@@ -545,10 +559,16 @@ const importTruncated = computed(() =>
   (importParsed.value?.entries.length || 0) > IMPORT_PREVIEW_LIMIT
 )
 
-// 标签集合取全部条目（含已完成），按出现条数降序、同条数按名称码点升序
+// 标签栏三处计数（全部 / 各标签 / 无标签）唯一数据源：默认只取未完成待办，
+// 开启「含已完成」后取全量。筛选链仍基于 todos 全量，不受此开关影响。
+const tagSourceTodos = computed(() =>
+  includeCompleted.value ? todos.value : todos.value.filter(t => !t.completedAt)
+)
+
+// 标签集合按当前统计口径汇总，按出现条数降序、同条数按名称码点升序
 const allTags = computed(() => {
   const counts = new Map()
-  for (const todo of todos.value) {
+  for (const todo of tagSourceTodos.value) {
     for (const tag of todo.tags || []) {
       if (tag) counts.set(tag, (counts.get(tag) || 0) + 1)
     }
@@ -558,7 +578,7 @@ const allTags = computed(() => {
     .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 })
 
-const noTagCount = computed(() => todos.value.filter(t => !(t.tags || []).length).length)
+const noTagCount = computed(() => tagSourceTodos.value.filter(t => !(t.tags || []).length).length)
 const hasTagFilter = computed(() => noTagOnly.value || selectedTags.value.length > 0)
 
 // 标签项与「全部」共用：选中项再次点击取消，点普通标签即退出「无标签」口径
@@ -576,11 +596,22 @@ const toggleNoTag = () => {
   if (noTagOnly.value) selectedTags.value = []
 }
 
-// 「清除」与「全部」只清标签筛选，关键词保持不动
+// 「清除」与「全部」只清标签筛选，关键词与统计范围开关保持不动
 const clearTags = () => {
   selectedTags.value = []
   noTagOnly.value = false
 }
+
+// 标签集合变化（切回默认口径，或统计口径内待办被标记完成 / 删除导致标签从栏消失）时，
+// 已选中但栏内已不存在的标签会变成「选中一个看不见的标签」，继续静默过滤两区：
+// 按当前 allTags 集合剔除失效选中项；「无标签」计数归零时同样清除其选中态。
+// allTags 只依赖 tagSourceTodos，回调改写 selectedTags / noTagOnly 不会反向触发本 watch。
+watch(allTags, () => {
+  const visible = new Set(allTags.value.map(entry => entry.name))
+  const kept = selectedTags.value.filter(tag => visible.has(tag))
+  if (kept.length !== selectedTags.value.length) selectedTags.value = kept
+  if (noTagOnly.value && noTagCount.value === 0) noTagOnly.value = false
+})
 
 const filteredTodos = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -1114,16 +1145,44 @@ onMounted(async () => {
   color: var(--text-secondary);
 }
 
-.tag-clear-btn {
+.tag-sidebar-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-shrink: 0;
+}
+
+/* 标签栏头部两个按钮共用同档视觉，仅常态文字色、过渡与状态反馈各自覆写 */
+.tag-sidebar-head-actions button {
   flex-shrink: 0;
   padding: 2px 6px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
-  color: var(--text-secondary);
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+}
+
+/* 「含已完成」范围开关：激活态用主色反馈统计口径已放开 */
+.tag-scope-btn {
+  color: var(--text-tertiary);
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.tag-scope-btn:hover {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+
+.tag-scope-btn.is-active {
+  border-color: var(--primary-light);
+  background: var(--primary-bg);
+  color: var(--primary-color);
+}
+
+.tag-clear-btn {
+  color: var(--text-secondary);
 }
 
 .tag-clear-btn:not(:disabled):hover {
@@ -1136,7 +1195,7 @@ onMounted(async () => {
   cursor: not-allowed;
 }
 
-/* 标签多时仅栏内滚动，头部与「清除」按钮固定 */
+/* 标签多时仅栏内滚动，头部按钮固定 */
 .tag-sidebar-list {
   flex: 1;
   min-height: 0;

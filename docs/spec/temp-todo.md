@@ -1,7 +1,7 @@
 # 临时待办契约（侧边栏「临时待办」）
 
 > 剪贴板快速记录、选中文本存档、转提示词、Markdown 导出与导入的跨层契约。
-> 最后更新：2026-11-12 · 来源任务：11-09-temp-todo-workspace（一期）、11-10-temp-todo-phase2（二期导出）、11-10-markdown（三期导入）、11-11-temp-todo-editor-dialog（全屏编辑）、11-11-temp-todo-ui-polish（视觉重构）、11-12-todo-prompt-editor-ux（编辑焦点与快捷键）
+> 最后更新：2026-11-28 · 来源任务：11-09-temp-todo-workspace（一期）、11-10-temp-todo-phase2（二期导出）、11-10-markdown（三期导入）、11-11-temp-todo-editor-dialog（全屏编辑）、11-11-temp-todo-ui-polish（视觉重构）、11-12-todo-prompt-editor-ux（编辑焦点与快捷键）、11-28-temp-todo-tag-filter-pending-only（标签栏默认只统计未完成）
 
 ---
 
@@ -110,6 +110,7 @@
 | 组件（全屏编辑） | `data-action="expand-editor"` 打开弹窗、正文与标签沿用草稿、打开后焦点落在正文末尾、保存入参、`Ctrl+Enter` / `Ctrl+S` 保存、空正文与保存失败不关闭弹窗、`X` /「返回编辑」关闭后草稿保留、`ESC` 取消整条编辑、保存成功退出编辑态、保存在途关闭弹窗后仍复位 |
 | 组件（条目展示） | 截断才显示「展开」、按钮切换展开/收起文案、未截断无按钮且点击正文不改变展开态；截断判定纯函数覆盖未布局/相等/1px 容差 |
 | 组件（常驻操作） | 四个 `data-action` 图标在未 hover 时仍渲染（防回归到 hover-only） |
+| 组件（标签栏统计口径） | `toggle-include-completed` 默认关闭：不含已完成专属标签、三处计数按未完成；开启恢复全量；开启→关闭往返；`watch(allTags)` 单点覆盖「切回默认」与「待办完成 / 删除致标签消失」两条失效路径（计数仍 > 0 时保留「无标签」选中态）；开关只改统计、筛选仍同时作用两区；导入/下钻复位保留开关；开关仅 `@click` 单入口 |
 | E2E | `frontend/e2e/temp-todo-import.spec.js`：真实面板链路预览汇总 3/2、开关切到 5、确认后 `AddTempTodos` 入参 3/5 条且字段对齐 `TempTodoDraft`；fixture 文件名取历史日期规避未来时刻钳制。`frontend/e2e/temp-todo-editor.spec.js`：真实 EP 弹窗打开后焦点在正文且光标在末尾（读 `selectionStart`）、`Ctrl+S` 落库并退出编辑态、`ESC` 取消整条编辑、`X` 保留草稿四分流 |
 
 ## 6. 前端实现单点
@@ -121,6 +122,7 @@
 | `normalizeTempTodoText` / `normalizeTempTodoTags` | `service/temp_todo.go` | 单条与批量共用，禁在导入链路另起归一化 |
 | `appendTempTodoMarkdown` | `service/temp_todo.go` | 导出追加写入的唯一出口 |
 | `isTextOverflowing` | `frontend/src/utils/todoTextOverflow.js` | 截断判定唯一入口；jsdom 无布局，单测直接传模拟元素，禁在组件内另写判定 |
+| `tagSourceTodos` | `frontend/src/components/TempTodoPanel.vue` | 标签栏统计口径唯一数据源；`allTags` / `noTagCount` / 「全部」计数三处共用，禁另写 `todos.value` 遍历 |
 | `focusInputAtEnd` / `isSaveShortcut` | `frontend/src/utils/focusInput.js` | 编辑入口聚焦到末尾与 `Ctrl/Cmd+S` 判定的唯一入口；新增编辑入口复用，禁各组件手写 `focus` + `setSelectionRange` |
 
 ## 7. 全屏编辑形态
@@ -151,3 +153,16 @@
 | 操作按钮 | 四图标常驻 meta 行右端，默认 `--text-tertiary`，悬停卡片或图标提亮，删除悬停转危险色；`data-action` 保持 copy/to-prompt/edit/delete |
 | header | 单行；副标题为 `kbd` 键帽，< 900px 隐藏；导入/导出图标化 + tooltip；搜索框 `flex: 0 1 240px`、最小 160px |
 | 卡片 | 轻卡片：`--border-light` 描边，hover 升 `--border-color` + `--shadow-sm`（不整圈主色）；已完成卡换 `--bg-tertiary` 与次级文字色 |
+
+## 9. 标签栏统计口径（11-28 口径反转）
+
+| 项 | 契约 |
+|---|---|
+| 唯一数据源 | `tagSourceTodos`（`frontend/src/components/TempTodoPanel.vue`）：默认 `todos.value.filter(t => !t.completedAt)`，`includeCompleted` 开启时取全量 `todos.value`；`allTags` / `noTagCount` / 模板「全部」计数三处均从它取数，禁另起遍历 |
+| 开关形态 | 标签栏头部 `data-action="toggle-include-completed"` 按钮，组件局部 `ref` 默认关闭，仅 `@click` 单入口；不入会话快照、不落盘、不改后端与数据模型 |
+| 筛选零回归 | 开关**只改变统计范围，不改变筛选行为**：`filteredTodos` 仍基于全量 `todos.value`，标签 AND 组合与关键词 AND 同时作用于待办区与已完成区（方案 A 明确排除联动） |
+| 语义落差 | 默认口径下仅挂在已完成条目的标签（如「归档」）不出现在标签栏，但已完成区仍受标签筛选影响；属预期设计，README 已写明 |
+| 标签集合变化清理 | 单点 `watch(allTags)`：标签集合变化（切回默认口径，或统计口径内待办被标记完成 / 删除导致标签从栏消失）时按当前集合剔除失效 `selectedTags`；`noTagOnly` 仅在 `noTagCount === 0` 时清除（计数仍 > 0 时保留选中态）。`allTags` 只依赖 `tagSourceTodos`，回调改写选中态不会反向触发本 watch |
+| 复位链 | `clearTags()` 只清标签筛选，**不复位** `includeCompleted`；导入成功与概览下钻的复位链同样保留用户当前统计范围 |
+| 排序 | 按出现条数降序、同条数按名称码点升序，口径变化不改变排序规则 |
+| 空态 | 统计口径为 0 时沿用现有空态文案，不新增提示 |
