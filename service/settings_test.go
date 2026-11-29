@@ -125,6 +125,64 @@ func TestSettingsSave_RoundTrip_ShortcutOpenPromptLibrary(t *testing.T) {
 	}
 }
 
+// TestSettingsSave_RoundTrip_ShortcutOpenOverview 概览面板自定义快捷键的
+// Save→Get 往返。回归背景：前端 settings.js 早已读写 "shortcutOpenOverview"，
+// 但 model.AppSettings 缺该字段，Go 反序列化静默忽略未知键，自定义快捷键
+// 重启即丢失；同时断言磁盘 JSON 键名，防再次漂移。
+func TestSettingsSave_RoundTrip_ShortcutOpenOverview(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	svc := NewSettingsService(path)
+
+	if err := svc.Save(&model.AppSettings{ShortcutOpenOverview: "Ctrl+Alt+O"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	reloaded := NewSettingsService(path)
+	got, err := reloaded.Load()
+	if err != nil {
+		t.Fatalf("Load after save: %v", err)
+	}
+	if got.ShortcutOpenOverview != "Ctrl+Alt+O" {
+		t.Errorf("ShortcutOpenOverview = %q, want Ctrl+Alt+O", got.ShortcutOpenOverview)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取落盘文件: %v", err)
+	}
+	if !strings.Contains(string(raw), `"shortcutOpenOverview"`) {
+		t.Errorf("落盘 JSON 缺少键 shortcutOpenOverview: %s", raw)
+	}
+}
+
+// TestSettingsSave_RoundTrip_ShortcutOpenWebLinks 网址速开弹窗自定义快捷键的
+// Save→Get 往返（默认 Ctrl+Alt+W，json key 与前端 settings store 逐字一致）。
+func TestSettingsSave_RoundTrip_ShortcutOpenWebLinks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	svc := NewSettingsService(path)
+
+	if err := svc.Save(&model.AppSettings{ShortcutOpenWebLinks: "Ctrl+Alt+W"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	reloaded := NewSettingsService(path)
+	got, err := reloaded.Load()
+	if err != nil {
+		t.Fatalf("Load after save: %v", err)
+	}
+	if got.ShortcutOpenWebLinks != "Ctrl+Alt+W" {
+		t.Errorf("ShortcutOpenWebLinks = %q, want Ctrl+Alt+W", got.ShortcutOpenWebLinks)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取落盘文件: %v", err)
+	}
+	if !strings.Contains(string(raw), `"shortcutOpenWebLinks"`) {
+		t.Errorf("落盘 JSON 缺少键 shortcutOpenWebLinks: %s", raw)
+	}
+}
+
 // TestSettingsLoad_WebServeDefaults 配置文件不存在时 webServe 段补默认值：
 // 默认开启（桌面同开 HTTP）+ 回环默认地址。
 func TestSettingsLoad_WebServeDefaults(t *testing.T) {

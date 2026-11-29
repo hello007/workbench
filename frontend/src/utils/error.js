@@ -61,6 +61,14 @@ export const ErrorCode = Object.freeze({
   PromptTitleRequired: 'E_PROMPT_TITLE_REQUIRED', // 标题为空或全空白
   PromptContentRequired: 'E_PROMPT_CONTENT_REQUIRED', // 正文为空或全空白
   PromptNotFound: 'E_PROMPT_NOT_FOUND', // 条目不存在或已被删除，列表已过期
+  // 网页地址缓存域（侧边栏「个人数据」→「网页地址缓存」签页），取值与 model/app_error.go
+  // 网址缓存域段一致。前五码为预期拒绝/用户操作错误（warning），导入整批校验失败为 error。
+  WebLinkUrlInvalid: 'E_WEB_LINK_URL_INVALID', // 网址为空/格式非法/非 http(s) 协议（落盘前 allowlist 拒绝）
+  WebLinkPathInvalid: 'E_WEB_LINK_PATH_INVALID', // 目录路径非法，含破坏前缀匹配的字符
+  WebLinkNotFound: 'E_WEB_LINK_NOT_FOUND', // 目标条目不存在或已被删除，列表已过期
+  WebLinkDuplicate: 'E_WEB_LINK_DUPLICATE', // 归一化 URL 与既有其他记录重复（新增/编辑改 URL 拒绝，编辑不改 URL 放行）
+  WebLinkFolderMoveInvalid: 'E_WEB_LINK_FOLDER_MOVE_INVALID', // 目录改键非法：虚拟根/自身子树/旧前缀零命中
+  WebLinkImportInvalid: 'E_WEB_LINK_IMPORT_INVALID', // 导入 JSON 整批校验失败或落盘失败（error）
   // 浏览器访问通道 token 管理域错误码（多 token 管理），取值与 model/app_error.go
   // token 管理域段一致，均为预期拒绝/用户操作错误（warning）。
   TokenNotFound: 'E_TOKEN_NOT_FOUND', // 目标令牌记录不存在或已被删除（列表过期，引导刷新）
@@ -139,7 +147,12 @@ const WARNING_CODES = new Set([
   ErrorCode.TempTodoNotFound,
   ErrorCode.PromptTitleRequired,
   ErrorCode.PromptContentRequired,
-  ErrorCode.PromptNotFound
+  ErrorCode.PromptNotFound,
+  ErrorCode.WebLinkUrlInvalid,
+  ErrorCode.WebLinkPathInvalid,
+  ErrorCode.WebLinkNotFound,
+  ErrorCode.WebLinkDuplicate,
+  ErrorCode.WebLinkFolderMoveInvalid
 ])
 
 /**

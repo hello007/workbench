@@ -149,6 +149,17 @@ const (
 	ErrCodePromptContentRequired = "E_PROMPT_CONTENT_REQUIRED" // 正文为空或全空白（warning）
 	ErrCodePromptNotFound        = "E_PROMPT_NOT_FOUND"        // 目标条目不存在或已被删除（warning，列表已过期，前端刷新）
 
+	// 网页地址缓存域（侧边栏「个人数据」→「网页地址缓存」签页，data/web_links.json）。
+	// 六个码中前五个为预期拒绝/用户操作错误（warning），前端 error.js WARNING_CODES 同步分流；
+	// 导入整批校验失败为 error（整批不落盘，无半态）。浏览器通道按 ADR 决策 12 全量开放，
+	// 落盘前 http(s) allowlist 拒绝的协议入口统一由 URL_INVALID 承载。
+	ErrCodeWebLinkURLInvalid        = "E_WEB_LINK_URL_INVALID"         // 网址为空/格式非法/含控制字符/非 http(s) 协议（warning，落盘前 allowlist 拒绝）
+	ErrCodeWebLinkPathInvalid       = "E_WEB_LINK_PATH_INVALID"        // 目录路径非法：空段/相对段/NUL/%/_/|/控制字符（warning，防前缀匹配被破坏）
+	ErrCodeWebLinkNotFound          = "E_WEB_LINK_NOT_FOUND"           // 目标条目不存在或已被删除（warning，列表已过期，前端刷新）
+	ErrCodeWebLinkDuplicate         = "E_WEB_LINK_DUPLICATE"           // 归一化 URL 与既有其他记录重复（warning；单条新增拒绝、编辑改 URL 撞车拒绝，编辑不改 URL 放行）
+	ErrCodeWebLinkFolderMoveInvalid = "E_WEB_LINK_FOLDER_MOVE_INVALID" // 目录改键非法：操作虚拟根/移入自身子树/旧前缀零命中（warning）
+	ErrCodeWebLinkImportInvalid     = "E_WEB_LINK_IMPORT_INVALID"      // 导入 JSON 整批校验失败或落盘失败（error，非法 JSON/字段类型错/schemaVersion 不兼容/单条 URL 或路径非法）
+
 	// PPTX 预览转换域（文件树 pptx/ppsx 内嵌预览：COM 转 PDF + pdfjs viewer）
 	ErrCodePptxPreviewUnavailable = "E_PPTX_PREVIEW_UNAVAILABLE" // 环境不可用：非 Windows 或未检测到 PowerPoint/WPS COM（error，前端降级提示 + 用默认程序打开）
 	ErrCodePptxPreviewFailed      = "E_PPTX_PREVIEW_FAILED"      // 转换失败：文件损坏/COM 调用失败/超时（重试 1 次后仍失败）（error，前端降级提示 + 用默认程序打开）

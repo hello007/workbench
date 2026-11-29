@@ -118,6 +118,12 @@ type AppServices struct {
 	// 原子写）。惰性加载 + 内存缓存；{{名称}} 占位符的解析与替换都在前端完成，
 	// 本服务只负责存取原文。不发生前端事件，web_serve.go applySink 无需同步。
 	promptSvc *service.PromptService
+	// 网页地址缓存服务（侧边栏「个人数据」→「网页地址缓存」签页，独立
+	// data/web_links.json 走 util.SaveJSON 原子写）。惰性加载 + 内存缓存；URL
+	// 落盘前经 http(s) allowlist 与 RFC 3986 归一化。不发生前端事件，
+	// web_serve.go applySink 无需同步；按 ADR 决策 12 浏览器通道全量开放，
+	// 不进 main.go 的 RPCHiddenMethods。
+	webLinkSvc *service.WebLinkService
 	// 分支对比服务（活动栏「分支对比」面板 batch 1，纯只读：提交对齐 + 差异文件树
 	// + 文件 diff + 提交变更文件，无持久化数据）。只读查询不抢 tryLockRepo 仓级锁；
 	// patch-id 批量管道专用 2 分钟长超时 GitCommand 构造内置。
@@ -300,6 +306,9 @@ func NewAppServices(ctx context.Context, dataDir string, isDev bool) *AppService
 
 	// 提示词服务（侧边栏「提示词」，独立 data/prompts.json）
 	s.promptSvc = service.NewPromptService(filepath.Join(dataDir, "prompts.json"))
+
+	// 网页地址缓存服务（侧边栏「个人数据」网页地址缓存签页，独立 data/web_links.json）
+	s.webLinkSvc = service.NewWebLinkService(filepath.Join(dataDir, "web_links.json"))
 
 	// 分支对比服务（活动栏「分支对比」面板，纯只读无持久化数据；ctx 在各方法调用点
 	// 传 context.Background() 下传，service 层 ctx 全贯穿为 batch 2 取消预留）
