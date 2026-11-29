@@ -1432,3 +1432,40 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 271: Session 271: 个人数据侧边栏改造——提示词与网页地址缓存双签页
+
+**Date**: 2026-11-29
+**Task**: Session 271: 个人数据侧边栏改造——提示词与网页地址缓存双签页
+**Branch**: `master`
+
+### Summary
+
+六个 PR 完成面板改名与老配置迁移、网址数据面与双签页、目录改键与双通道 JSON 导入导出、Ctrl+Alt+W 速开弹窗及文档规范沉淀。PR4/PR5/PR6 三次 trellis-check 复核均 P1 零项，验收 18 项全部闭环。门禁：单测 3148/3148、覆盖率 87.54/81.33/85.72/90.17、E2E 21/21、go vet + 单独 go test ./... 全绿、四守护脚本 selftest 与正式检查通过。AGENTS.md 两行钩子级规则经用户确认写入（289/327 字符，钩子密集行 ≤350 合规），版本 v2.52；docs/spec/web-links.md 深度契约与 README 索引同步；delivery.md 显式登记决策 12 全量开放与父任务隐私约定差异供复核，概览 header-actions 常用网址入口待 2026-12-14 09:07 T4 判定解锁后另立任务。五组本地提交完成、工作区干净、未推送；任务已归档。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `76854848` | (see git log) |
+| `afc81e49` | (see git log) |
+| `75e38b2f` | (see git log) |
+| `03ae3092` | (see git log) |
+| `7a7e7e27` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
