@@ -1,0 +1,632 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { h, nextTick, reactive, watch } from 'vue'
+import ElementPlus from 'element-plus'
+import WebLinkCachePanel from '../WebLinkCachePanel.vue'
+
+// mocks 提升：文件级 mock 工厂与用例共享同一组 spy
+const mocks = vi.hoisted(() => ({
+  message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  confirm: vi.fn(() => Promise.resolve(true)),
+  list: vi.fn(),
+  favorites: vi.fn(),
+  add: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  recordOpen: vi.fn(),
+  addFromText: vi.fn(),
+  moveFolder: vi.fn(),
+  exportFile: vi.fn(),
+  importFile: vi.fn(),
+  browserOpenURL: vi.fn()
+}))
+
+vi.mock('element-plus', async () => {
+  const actual = await vi.importActual('element-plus')
+  return {
+    ...actual,
+    ElMessage: mocks.message,
+    ElMessageBox: { confirm: (...args) => mocks.confirm(...args) }
+  }
+})
+
+// 裁决 2：组件直接 import wailsjs/go/main/App，单测按同一模块 ID 完整替换
+vi.mock('../../../wailsjs/go/main/App', () => ({
+  ListWebLinks: (...args) => mocks.list(...args),
+  ListFavoriteWebLinks: (...args) => mocks.favorites(...args),
+  AddWebLink: (...args) => mocks.add(...args),
+  UpdateWebLink: (...args) => mocks.update(...args),
+  DeleteWebLink: (...args) => mocks.remove(...args),
+  RecordWebLinkOpen: (...args) => mocks.recordOpen(...args),
+  AddWebLinksFromText: (...args) => mocks.addFromText(...args),
+  MoveWebLinkFolder: (...args) => mocks.moveFolder(...args)
+}))
+
+// PR4：文件 IO 走 webLinkFile.js 单点，组件单测只断言按钮触发与结果消费，
+// 双通道分流链路由 src/utils/__tests__/webLinkFile.spec.js 覆盖。
+vi.mock('../../utils/webLinkFile', () => ({
+  exportWebLinks: (...args) => mocks.exportFile(...args),
+  importWebLinks: (...args) => mocks.importFile(...args)
+}))
+
+// openWebLink 出口消费 runtime.BrowserOpenURL：mock 避免 jsdom 无 window.runtime
+vi.mock('../../../wailsjs/runtime/runtime', () => ({
+  BrowserOpenURL: (...args) => mocks.browserOpenURL(...args)
+}))
+
+vi.mock('@element-plus/icons-vue', () => {
+  // name 避开 HTML 保留标签（link 会触发 Vue "reserved HTML elements" 警告）
+  const stub = (name) => ({ name: `WebLinkIcon${name}`, template: `<span class="i-${name}" />` })
+  return { Link: stub('Link'), Plus: stub('Plus'), Upload: stub('Upload') }
+})
+
+enableAutoUnmount(afterEach)
+
+const makeLink = (over = {}) => ({
+  id: 'l1',
+  title: '接口文档',
+  url: 'https://example.com/api',
+  path: 'dev/api',
+  tags: ['后端', '文档'],
+  note: '待评审',
+  source: 'manual',
+  createdAt: 1000,
+  updatedAt: 1000,
+  lastOpenedAt: 0,
+  openCount: 0,
+  read: false,
+  archived: false,
+  pinned: false,
+  ...over
+})
+
+const sampleLinks = [
+  makeLink(),
+  makeLink({ id: 'l2', title: '发布清单', url: 'https://example.com/release', path: 'dev/ops', tags: ['运维'], note: '', read: true, openCount: 3, pinned: true }),
+  makeLink({ id: 'l3', title: '旧稿', url: 'https://example.com/old', path: 'archive', tags: [], note: '', archived: true }),
+  // 边界数据：'dev' 前缀不得误命中 'devil/docs'（folderPrefixMatch 恰等或 prefix/）
+  makeLink({ id: 'l4', title: '边界网址', url: 'https://example.com/boundary', path: 'devil/docs', tags: [], note: '' })
+]
+
+// el-tree 桩：仅用于展示/上报契约面（目录点击筛选 / 徽标计数），不用于断言
+// 展开/收起行为——后者按 docs/spec/el-tree-expand-state.md 走真实 EP mount。
+// 暴露近似真实 store.nodesMap，供组件 syncExpandedKeysFromStore / 批量操作消费。
+const ElTreeStub = {
+  name: 'ElTreeStub',
+  props: ['data', 'nodeKey', 'props', 'currentNodeKey', 'expandOnClickNode', 'defaultExpandedKeys', 'highlightCurrent'],
+  emits: ['node-click', 'node-expand', 'node-collapse'],
+  setup(props, { slots, emit, expose }) {
+    const childrenKey = props.props?.children || 'children'
+    const keyOf = (node) => String(node[props.nodeKey || 'path'])
+    const nodesMap = reactive({})
+    const seed = (nodes) => {
+      Object.keys(nodesMap).forEach(key => delete nodesMap[key])
+      const walk = (list) => (list || []).forEach((node) => {
+        nodesMap[keyOf(node)] = { expanded: (props.defaultExpandedKeys || []).includes(keyOf(node)) }
+        walk(node[childrenKey])
+      })
+      walk(nodes)
+    }
+    watch(() => [props.data, props.defaultExpandedKeys], () => seed(props.data), { immediate: true })
+    expose({ store: { nodesMap }, setCurrentKey: vi.fn() })
+    // 递归渲染全部层级（桩只用于展示/上报契约面，展开显隐由真实 el-tree 组覆盖）
+    const renderNodes = (nodes) => (nodes || []).map(node => h(
+      'div',
+      { class: 'el-tree-node-stub', onClick: (event) => { event.stopPropagation(); emit('node-click', node) } },
+      [
+        slots.default ? slots.default({ data: node }) : h('span', node.name),
+        ...renderNodes(node[childrenKey])
+      ]
+    ))
+    return () => h('div', { class: 'el-tree-stub' }, renderNodes(props.data))
+  }
+}
+
+// EP 输入框桩：data-field 经单根 fallthrough 落在 input/textarea 自身
+// （与 PromptLibraryPanel.spec.js 同款；真机 EP 的 inheritAttrs:false 见 e2e-testing.md §5.4）
+const ElInputStub = {
+  template: `<textarea v-if="type === 'textarea'" :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', $event.target.value)" />
+    <input v-else :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', $event.target.value)" />`,
+  props: ['modelValue', 'placeholder', 'type', 'rows', 'clearable', 'size', 'resize'],
+  emits: ['update:modelValue']
+}
+
+const stubs = {
+  'el-icon': { template: '<i><slot /></i>' },
+  'el-input': ElInputStub,
+  'el-button': {
+    template: '<button v-bind="$attrs" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
+    props: ['disabled', 'type', 'size', 'loading', 'link'],
+    emits: ['click']
+  },
+  'el-checkbox': {
+    template: `<label><input type="checkbox" :checked="modelValue" @change="$emit('update:modelValue', $event.target.checked)" /><slot /></label>`,
+    props: ['modelValue'],
+    emits: ['update:modelValue']
+  },
+  'el-dialog': {
+    template: `<div v-if="modelValue" class="stub-dialog"><div class="dialog-title">{{ title }}</div><slot /><div class="dialog-footer"><slot name="footer" /></div></div>`,
+    props: ['modelValue', 'title', 'width', 'appendToBody', 'closeOnClickModal'],
+    emits: ['update:modelValue']
+  },
+  'el-tree': ElTreeStub
+}
+
+const mountPanel = async (options = {}) => {
+  const wrapper = mount(WebLinkCachePanel, {
+    global: { stubs },
+    ...options
+  })
+  await flushPromises()
+  return wrapper
+}
+
+const rowOf = (wrapper, id) => wrapper.find(`[data-web-link-id="${id}"]`)
+
+describe('WebLinkCachePanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.list.mockResolvedValue(sampleLinks)
+    mocks.favorites.mockResolvedValue([sampleLinks[1]])
+    mocks.add.mockResolvedValue(makeLink())
+    mocks.update.mockResolvedValue(makeLink())
+    mocks.remove.mockResolvedValue(undefined)
+    mocks.recordOpen.mockResolvedValue(makeLink({ openCount: 1 }))
+    mocks.addFromText.mockResolvedValue({ added: 2, skipped: ['https://dup.example.com：与既有记录重复，已跳过'], failed: ['第 3 行：字段过多'] })
+    mocks.moveFolder.mockResolvedValue({ moved: 2, skipped: [] })
+    mocks.exportFile.mockResolvedValue({ path: 'web_links.json' })
+    mocks.importFile.mockResolvedValue({ added: 2, skipped: ['https://dup.example.com：与既有记录重复，已跳过'], failed: [] })
+    mocks.confirm.mockResolvedValue(true)
+  })
+
+  it('挂载拉取列表与常用网址，渲染标题 / 网址 / 标签 / 路径 / 备注 / 打开次数', async () => {
+    const wrapper = await mountPanel()
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+    expect(mocks.favorites).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('.link-item')).toHaveLength(4)
+    const row = rowOf(wrapper, 'l1')
+    expect(row.find('.link-title').text()).toBe('接口文档')
+    expect(row.find('.link-url').text()).toBe('https://example.com/api')
+    expect(row.find('.link-path').text()).toBe('dev/api')
+    expect(row.find('.link-note').text()).toBe('待评审')
+    expect(row.findAll('.link-tag').map(t => t.text())).toEqual(['后端', '文档'])
+    expect(row.find('.link-open-count').text()).toContain('0')
+  })
+
+  it('常用网址区展示后端固定置顶条目，空清单时给出明确空态文案', async () => {
+    const wrapper = await mountPanel()
+    const item = wrapper.find('.favorite-section [data-favorite-id="l2"]')
+    expect(item.exists()).toBe(true)
+    expect(item.text()).toContain('发布清单')
+
+    mocks.favorites.mockResolvedValue([])
+    const emptyWrapper = await mountPanel()
+    expect(emptyWrapper.find('.favorite-empty').text()).toContain('暂无常用网址')
+  })
+
+  it('搜索框覆盖标题 / 网址 / 标签 / 路径 / 备注', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-field="search"]').setValue('发布')
+    expect(wrapper.findAll('.link-item')).toHaveLength(1)
+    expect(rowOf(wrapper, 'l2').exists()).toBe(true)
+
+    await wrapper.find('[data-field="search"]').setValue('运维')
+    expect(wrapper.findAll('.link-item')).toHaveLength(1)
+    expect(rowOf(wrapper, 'l2').exists()).toBe(true)
+
+    await wrapper.find('[data-field="search"]').setValue('待评审')
+    expect(wrapper.findAll('.link-item')).toHaveLength(1)
+    expect(rowOf(wrapper, 'l1').exists()).toBe(true)
+
+    await wrapper.find('[data-field="search"]').setValue('没有此内容')
+    expect(wrapper.findAll('.link-item')).toHaveLength(0)
+    expect(wrapper.find('.link-empty').text()).toContain('没有匹配')
+  })
+
+  it('状态筛选未读 / 全部 / 归档生效', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="status-unread"]').trigger('click')
+    expect(wrapper.findAll('.link-item').map(r => r.attributes('data-web-link-id'))).toEqual(['l1', 'l4'])
+
+    await wrapper.find('[data-action="status-archived"]').trigger('click')
+    expect(wrapper.findAll('.link-item').map(r => r.attributes('data-web-link-id'))).toEqual(['l3'])
+
+    await wrapper.find('[data-action="status-all"]').trigger('click')
+    expect(wrapper.findAll('.link-item')).toHaveLength(4)
+  })
+
+  it('目录前缀边界：选中 dev 不误命中 devil/docs，根目录恢复全量', async () => {
+    const wrapper = await mountPanel()
+    // 语义锚定位目录节点（禁 findAll(...)[n]）
+    await wrapper.find('[data-folder-path="dev"]').trigger('click')
+    expect(wrapper.findAll('.link-item').map(r => r.attributes('data-web-link-id'))).toEqual(['l1', 'l2'])
+    expect(rowOf(wrapper, 'l4').exists()).toBe(false)
+
+    await wrapper.find('[data-folder-path=""]').trigger('click')
+    expect(wrapper.findAll('.link-item')).toHaveLength(4)
+  })
+
+  it('目录徽标为递归计数：根 4 条、dev 2 条', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.find('[data-folder-path=""]').find('.folder-node-badge').text()).toBe('4')
+    expect(wrapper.find('[data-folder-path="dev"]').find('.folder-node-badge').text()).toBe('2')
+  })
+
+  it('列表打开：先 RecordWebLinkOpen，再经 openWebLink 出口调用 BrowserOpenURL，最后重拉', async () => {
+    const wrapper = await mountPanel()
+    await rowOf(wrapper, 'l1').find('[data-action="open"]').trigger('click')
+    await flushPromises()
+    expect(mocks.recordOpen).toHaveBeenCalledWith('l1')
+    expect(mocks.browserOpenURL).toHaveBeenCalledWith('https://example.com/api')
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    expect(mocks.favorites).toHaveBeenCalledTimes(2)
+  })
+
+  it('常用网址区点击同样经唯一外链出口打开', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('.favorite-section [data-favorite-id="l2"]').trigger('click')
+    await flushPromises()
+    expect(mocks.recordOpen).toHaveBeenCalledWith('l2')
+    expect(mocks.browserOpenURL).toHaveBeenCalledWith('https://example.com/release')
+  })
+
+  it('落盘脏数据的非 http(s) URL 在出口内被拒（不调用 BrowserOpenURL）', async () => {
+    mocks.list.mockResolvedValue([makeLink({ id: 'bad', url: 'javascript:alert(1)' })])
+    mocks.favorites.mockResolvedValue([])
+    const wrapper = await mountPanel()
+    await rowOf(wrapper, 'bad').find('[data-action="open"]').trigger('click')
+    await flushPromises()
+    expect(mocks.recordOpen).toHaveBeenCalledWith('bad')
+    expect(mocks.browserOpenURL).not.toHaveBeenCalled()
+  })
+
+  it('新增：Path 反斜杠归一 / 标签逗号解析后提交 AddWebLink', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    expect(dialog.find('.dialog-title').text()).toBe('新增网址')
+    await dialog.find('[data-field="title"]').setValue('新增网址')
+    await dialog.find('[data-field="url"]').setValue('https://example.com/new')
+    await dialog.find('[data-field="path"]').setValue('\\dev\\docs\\')
+    await dialog.find('[data-field="tags"]').setValue('#文档, 后端，文档')
+    await dialog.find('[data-field="note"]').setValue('备注')
+    await dialog.find('[data-action="save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.add).toHaveBeenCalledWith({
+      title: '新增网址',
+      url: 'https://example.com/new',
+      path: 'dev/docs',
+      tags: ['文档', '后端'],
+      note: '备注',
+      source: 'manual',
+      read: false,
+      archived: false,
+      pinned: false
+    })
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('新增：非法目录路径（含 _）前端归一拒绝且不提交', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="url"]').setValue('https://example.com/new')
+    await dialog.find('[data-field="path"]').setValue('dev/a_b')
+    await dialog.find('[data-action="save"]').trigger('click')
+    expect(mocks.add).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+  })
+
+  it('新增：空网址不提交', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    await wrapper.find('.stub-dialog [data-action="save"]').trigger('click')
+    expect(mocks.add).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+  })
+
+  it('保存撞车：E_WEB_LINK_DUPLICATE 经 handleError 分流为 warning', async () => {
+    mocks.add.mockRejectedValue({ code: 'E_WEB_LINK_DUPLICATE', message: '该网址已存在：https://example.com/api' })
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    await wrapper.find('.stub-dialog [data-field="url"]').setValue('https://example.com/dup')
+    await wrapper.find('.stub-dialog [data-action="save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.warning).toHaveBeenCalledWith('该网址已存在：https://example.com/api')
+    expect(mocks.message.error).not.toHaveBeenCalled()
+  })
+
+  it('编辑：回填草稿并全量提交 UpdateWebLink（保留其余可编辑字段）', async () => {
+    const wrapper = await mountPanel()
+    await rowOf(wrapper, 'l1').find('[data-action="edit"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    expect(dialog.find('.dialog-title').text()).toBe('编辑网址')
+    expect(dialog.find('[data-field="title"]').element.value).toBe('接口文档')
+    expect(dialog.find('[data-field="tags"]').element.value).toBe('后端, 文档')
+    await dialog.find('[data-field="title"]').setValue('接口文档 v2')
+    await dialog.find('[data-action="save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith('l1', expect.objectContaining({
+      title: '接口文档 v2',
+      url: 'https://example.com/api',
+      path: 'dev/api',
+      tags: ['后端', '文档'],
+      note: '待评审'
+    }))
+  })
+
+  it('标记已读 / 归档 / 固定：经 UpdateWebLink 全量替换且翻转目标标志', async () => {
+    const wrapper = await mountPanel()
+    await rowOf(wrapper, 'l1').find('[data-action="read"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenLastCalledWith('l1', expect.objectContaining({ read: true, title: '接口文档', tags: ['后端', '文档'] }))
+
+    await rowOf(wrapper, 'l1').find('[data-action="archive"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenLastCalledWith('l1', expect.objectContaining({ archived: true }))
+
+    await rowOf(wrapper, 'l1').find('[data-action="pin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenLastCalledWith('l1', expect.objectContaining({ pinned: true }))
+  })
+
+  it('删除：二次确认后 DeleteWebLink；取消确认不删除', async () => {
+    const wrapper = await mountPanel()
+    mocks.confirm.mockRejectedValueOnce(false)
+    await rowOf(wrapper, 'l1').find('[data-action="delete"]').trigger('click')
+    await flushPromises()
+    expect(mocks.remove).not.toHaveBeenCalled()
+
+    await rowOf(wrapper, 'l1').find('[data-action="delete"]').trigger('click')
+    await flushPromises()
+    expect(mocks.remove).toHaveBeenCalledWith('l1')
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('批量导入：格式示例常驻、提交 AddWebLinksFromText 并展示新增/跳过/失败明细', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="import"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    // 格式示例挂在导入弹窗内，弹窗打开后才进入 DOM（v-if）
+    expect(dialog.text()).toContain('网址 | 标题 | 标签1,标签2 | 目录路径')
+    expect(dialog.find('.dialog-title').text()).toBe('从剪贴板批量导入')
+    const text = 'https://example.com/a\nhttps://example.com/b | 标题 | #文档 | dev/docs'
+    await dialog.find('[data-field="import-text"]').setValue(text)
+    await dialog.find('[data-action="import-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.addFromText).toHaveBeenCalledWith(text)
+    expect(dialog.find('[data-result="added"]').text()).toContain('2')
+    expect(dialog.find('[data-result="skipped"]').text()).toContain('1')
+    expect(dialog.find('[data-result="failed"]').text()).toContain('1')
+    expect(dialog.text()).toContain('与既有记录重复，已跳过')
+    expect(dialog.text()).toContain('字段过多')
+    // 失败不影响已成功条目：导入后仍重拉列表重建目录树
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('批量导入：空文本不提交；结果缺省字段按空明细收敛', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="import"]').trigger('click')
+    await wrapper.find('.stub-dialog [data-action="import-confirm"]').trigger('click')
+    expect(mocks.addFromText).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+
+    mocks.addFromText.mockResolvedValueOnce({ added: 1 })
+    await wrapper.find('.stub-dialog [data-field="import-text"]').setValue('https://example.com/a')
+    await wrapper.find('.stub-dialog [data-action="import-confirm"]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.stub-dialog')
+    expect(dialog.find('[data-result="skipped"]').text()).toContain('0')
+    expect(dialog.find('[data-result="failed"]').text()).toContain('0')
+  })
+
+  it('加载失败与更新失败时经 handleError 提示，条目不存在时收敛重拉', async () => {
+    mocks.update.mockRejectedValueOnce({ code: 'E_WEB_LINK_NOT_FOUND', message: '网址记录不存在，可能已被删除' })
+    const wrapper = await mountPanel()
+    await rowOf(wrapper, 'l1').find('[data-action="read"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.warning).toHaveBeenCalled()
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('目录改键：选中目录自动带入 → MoveWebLinkFolder → 明细与总数变化 → 重拉重建树', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-folder-path="dev"]').trigger('click')
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    expect(dialog.find('.dialog-title').text()).toBe('目录重命名 / 移动')
+    expect(dialog.find('[data-field="move-old"]').element.value).toBe('dev')
+    await dialog.find('[data-field="move-new"]').setValue('工作/dev')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.moveFolder).toHaveBeenCalledWith('dev', '工作/dev')
+    expect(dialog.find('[data-result="moved"]').text()).toContain('2')
+    expect(dialog.find('[data-result="skipped"]').text()).toContain('0 条因重复被跳过')
+    expect(dialog.find('[data-result="total"]').text()).toContain('4 → 4')
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    // 目录树由 computed 重建，选中目录回虚拟根、展开面经 sync 收口重算
+    expect(wrapper.vm.selectedFolder).toBe('')
+    expect(wrapper.vm.expandedKeys).toContain('')
+  })
+
+  it('目录改键合并：展示「N 条因重复被跳过」逐条明细与重拉后的总数变化', async () => {
+    mocks.moveFolder.mockResolvedValue({ moved: 1, skipped: ['https://example.com/api：与既有记录重复，已跳过'] })
+    mocks.list.mockResolvedValueOnce(sampleLinks).mockResolvedValue(sampleLinks.slice(0, 3))
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="move-old"]').setValue('dev')
+    await dialog.find('[data-field="move-new"]').setValue('docs')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    await flushPromises()
+    expect(dialog.find('[data-result="skipped"]').text()).toContain('1 条因重复被跳过')
+    expect(dialog.text()).toContain('https://example.com/api：与既有记录重复，已跳过')
+    expect(dialog.find('[data-result="total"]').text()).toContain('4 → 3')
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('目录改键防环：相等 / 自身子树 / 大小写混写均本地拦截，不调 RPC', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="move-old"]').setValue('工作/DEV')
+    for (const value of ['工作/DEV', '工作/DEV/sub', '工作/dev/sub']) {
+      await dialog.find('[data-field="move-new"]').setValue(value)
+      await dialog.find('[data-action="move-confirm"]').trigger('click')
+      await flushPromises()
+      expect(mocks.moveFolder).not.toHaveBeenCalled()
+    }
+    expect(mocks.message.warning).toHaveBeenCalled()
+  })
+
+  it('目录改键允许新路径为空串（移到根），两个输入经路径归一后提交', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="move-old"]').setValue('\\dev\\docs\\')
+    await dialog.find('[data-field="move-new"]').setValue('')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.moveFolder).toHaveBeenCalledWith('dev/docs', '')
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('虚拟根与非法目录路径本地拦截；后端拒绝经 handleError 分流为 warning', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    expect(mocks.moveFolder).not.toHaveBeenCalled()
+    await dialog.find('[data-field="move-old"]').setValue('dev/a_b')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    expect(mocks.moveFolder).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+
+    mocks.moveFolder.mockRejectedValue({ code: 'E_WEB_LINK_FOLDER_MOVE_INVALID', message: '目录不能移入自身子树' })
+    await dialog.find('[data-field="move-old"]').setValue('dev')
+    await dialog.find('[data-field="move-new"]').setValue('docs')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.warning).toHaveBeenCalledWith('目录不能移入自身子树')
+  })
+
+  it('导出 JSON 按钮触发 exportWebLinks 单点并提示落点', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="export-json"]').trigger('click')
+    await flushPromises()
+    expect(mocks.exportFile).toHaveBeenCalledTimes(1)
+    expect(mocks.message.success).toHaveBeenCalledWith('网址备份已导出：web_links.json')
+  })
+
+  it('导出取消（单点返回 null）静默，不弹提示', async () => {
+    mocks.exportFile.mockResolvedValue(null)
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="export-json"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.success).not.toHaveBeenCalled()
+    expect(mocks.message.error).not.toHaveBeenCalled()
+  })
+
+  it('导入 JSON 按钮触发 importWebLinks 单点、展示 Added/Skipped/Failed 明细并重拉', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="import-json"]').trigger('click')
+    await flushPromises()
+    expect(mocks.importFile).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-result="file-added"]').text()).toContain('2')
+    expect(wrapper.find('[data-result="file-skipped"]').text()).toContain('1')
+    expect(wrapper.find('[data-result="file-failed"]').text()).toContain('0')
+    expect(wrapper.text()).toContain('与既有记录重复，已跳过')
+    // 导入成功后重拉列表（同时刷新常用网址区）并重建目录树与展开面
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    expect(mocks.favorites).toHaveBeenCalledTimes(2)
+  })
+
+  it('导入取消（单点返回 null）静默、不弹结果、不重拉', async () => {
+    mocks.importFile.mockResolvedValue(null)
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="import-json"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-result="file-added"]').exists()).toBe(false)
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('导入整批校验失败经 handleError 分流为 error', async () => {
+    mocks.importFile.mockRejectedValue({ code: 'E_WEB_LINK_IMPORT_INVALID', message: '导入文件不是合法的网址 JSON' })
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="import-json"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.error).toHaveBeenCalledWith('导入网址失败：导入文件不是合法的网址 JSON')
+    expect(wrapper.find('[data-result="file-added"]').exists()).toBe(false)
+  })
+})
+
+// 展开面按 docs/spec/el-tree-expand-state.md §3：凡断言展开/收起/回放行为，
+// 必须 mount 真实 EP el-tree（自造桩会假绿）。仅 stub 与本组无关的 dialog。
+describe('WebLinkCachePanel 虚拟目录树展开面（真实 el-tree）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.list.mockResolvedValue([
+      makeLink({ id: 'a1', path: 'dev/api' }),
+      makeLink({ id: 'a2', path: 'dev/ops/sub' }),
+      makeLink({ id: 'a3', path: 'archive' })
+    ])
+    mocks.favorites.mockResolvedValue([])
+  })
+
+  const mountRealTree = async () => {
+    const wrapper = mount(WebLinkCachePanel, {
+      global: {
+        plugins: [ElementPlus],
+        stubs: {
+          'el-dialog': { template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>', props: ['modelValue'] },
+          'el-input': ElInputStub,
+          'el-button': stubs['el-button'],
+          'el-checkbox': stubs['el-checkbox'],
+          'el-icon': stubs['el-icon']
+        }
+      }
+    })
+    await flushPromises()
+    for (let i = 0; i < 4; i++) await nextTick()
+    return wrapper
+  }
+  const realStore = (wrapper) => wrapper.vm.treeRef?.store
+
+  it('首次加载全展开：根与各级目录均在可达展开面', async () => {
+    const wrapper = await mountRealTree()
+    const map = realStore(wrapper).nodesMap
+    expect(map[''].expanded).toBe(true)
+    expect(map.dev.expanded).toBe(true)
+    expect(map['dev/api'].expanded).toBe(true)
+    expect(map['dev/ops/sub'].expanded).toBe(true)
+  })
+
+  it('全部收起后 all nodes expanded=false，全部展开恢复全部层级', async () => {
+    const wrapper = await mountRealTree()
+    await wrapper.find('[data-action="collapse-all"]').trigger('click')
+    for (let i = 0; i < 6; i++) await nextTick()
+    Object.keys(realStore(wrapper).nodesMap).forEach(key => {
+      expect(realStore(wrapper).nodesMap[key].expanded).toBe(false)
+    })
+    await wrapper.find('[data-action="expand-all"]').trigger('click')
+    for (let i = 0; i < 6; i++) await nextTick()
+    Object.keys(realStore(wrapper).nodesMap).forEach(key => {
+      expect(realStore(wrapper).nodesMap[key].expanded).toBe(true)
+    })
+  })
+
+  it('node-collapse 延到 nextTick 采集可达展开面：收起 dev 后子孙不回放翻回', async () => {
+    const wrapper = await mountRealTree()
+    const devRow = wrapper.findAll('.el-tree-node__content')
+      .find(r => r.find('[data-folder-path="dev"]').exists())
+    // EP 展开图标 @click.stop 在 VTU 合成事件下不回调，用 element.click() 真机路径
+    devRow.find('.el-tree-node__expand-icon').element.click()
+    for (let i = 0; i < 8; i++) await nextTick()
+    expect(realStore(wrapper).nodesMap.dev.expanded).toBe(false)
+    // 可达展开面过滤：断链后 dev 子孙从 expandedKeys 剔除，回放不再把它们
+    // expand 到 dev 的祖先链上（EP 收起父节点本身不改子孙 expanded 值）
+    expect(wrapper.vm.expandedKeys).not.toContain('dev/api')
+    expect(wrapper.vm.expandedKeys).not.toContain('dev/ops')
+    expect(wrapper.vm.expandedKeys).not.toContain('dev/ops/sub')
+  })
+})

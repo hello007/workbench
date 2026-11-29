@@ -124,7 +124,8 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   SaveFileDialog: '',
   OpenFileDialog: '',
   OpenDirectoryDialog: '',
-  SaveFile: true,
+  // SaveFile 成功返回 error=nil，Wails 绑定映射为 null（消费方只 await、不读返回值）
+  SaveFile: null,
   ReadFileBytes: { base64: '', error: '', tooLarge: false },
   ExportRepoConfig: '{"manifestVersion":1,"exportedAt":"2026-09-13T00:00:00Z","directories":[],"favorites":[]}',
   PreviewRepoConfigImport: {
@@ -603,6 +604,24 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   AddPrompt: { id: 'prompt-e2e', title: '', content: '', createdAt: 1735689600000, updatedAt: 1735689600000 },
   UpdatePrompt: null,
   DeletePrompt: null,
+
+  // ---- 网页地址缓存（侧边栏「个人数据」→「网页地址缓存」签页，PR1 数据面）----
+  // 形状对齐 model.WebLink / WebLinkImportResult / WebLinkFolderMoveResult：列表
+  // 默认空；写方法返回零值条目或零值结果对象，避免消费方读 .added/.moved 崩。
+  // PR3/PR4 已挂载「个人数据」双签页与目录改键、JSON 导入导出，面板 v-show
+  // 常驻挂载即调 ListWebLinks / ListFavoriteWebLinks，默认值用于 vitest 全局
+  // 兜底与 E2E 通用转发不漏项。
+  ListWebLinks: [],
+  ListFavoriteWebLinks: [],
+  AddWebLink: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },
+  UpdateWebLink: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },
+  RecordWebLinkOpen: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },
+  AddWebLinksFromText: { added: 0, skipped: [], failed: [] },
+  ImportWebLinksJSON: { added: 0, skipped: [], failed: [] },
+  MoveWebLinkFolder: { moved: 0, skipped: [] },
+  ExportWebLinksJSON: '',
+  DeleteWebLink: null,
+
   // 通用补答续段：vitest 全局兜底基线（E2E 侧由补充表的事件描述符覆盖）
   RunAiAnswer: 'task-vitest-answer-1'
 }
