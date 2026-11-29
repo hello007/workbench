@@ -1508,8 +1508,9 @@ const shortcutLabels = {
   rename: '重命名',
   delete: '删除',
   quickTodo: '从剪贴板记为待办',
-  openPromptLibrary: '打开提示词面板',
+  openPromptLibrary: '打开个人数据面板',
   openOverview: '打开概览面板',
+  openWebLinks: '打开网址速开',
   sidebarShortcut: '切换侧边栏面板（Alt+数字）'
 }
 
@@ -1519,8 +1520,9 @@ const customizableShortcuts = computed(() => [
   { action: '重命名', key: 'rename', keys: formatDisplay(settingsStore.shortcutRename), customizable: true },
   { action: '删除', key: 'delete', keys: formatDisplay(settingsStore.shortcutDelete), customizable: true },
   { action: '从剪贴板记为待办', key: 'quickTodo', keys: formatDisplay(settingsStore.shortcutQuickTodo), customizable: true },
-  { action: '打开提示词面板', key: 'openPromptLibrary', keys: formatDisplay(settingsStore.shortcutOpenPromptLibrary), customizable: true },
-  { action: '打开概览面板', key: 'openOverview', keys: formatDisplay(settingsStore.shortcutOpenOverview), customizable: true }
+  { action: '打开个人数据面板', key: 'openPromptLibrary', keys: formatDisplay(settingsStore.shortcutOpenPromptLibrary), customizable: true },
+  { action: '打开概览面板', key: 'openOverview', keys: formatDisplay(settingsStore.shortcutOpenOverview), customizable: true },
+  { action: '打开网址速开', key: 'openWebLinks', keys: formatDisplay(settingsStore.shortcutOpenWebLinks), customizable: true }
 ])
 
 function startRecording(key) {
@@ -1544,6 +1546,7 @@ function isDefault(key) {
   if (key === 'quickTodo') return settingsStore.shortcutQuickTodo === DEFAULTS.quickTodo
   if (key === 'openPromptLibrary') return settingsStore.shortcutOpenPromptLibrary === DEFAULTS.openPromptLibrary
   if (key === 'openOverview') return settingsStore.shortcutOpenOverview === DEFAULTS.openOverview
+  if (key === 'openWebLinks') return settingsStore.shortcutOpenWebLinks === DEFAULTS.shortcutOpenWebLinks
   return true
 }
 
@@ -1555,6 +1558,7 @@ function resetShortcut(key) {
   else if (key === 'quickTodo') settingsStore.shortcutQuickTodo = DEFAULTS.quickTodo
   else if (key === 'openPromptLibrary') settingsStore.shortcutOpenPromptLibrary = DEFAULTS.openPromptLibrary
   else if (key === 'openOverview') settingsStore.shortcutOpenOverview = DEFAULTS.openOverview
+  else if (key === 'openWebLinks') settingsStore.shortcutOpenWebLinks = DEFAULTS.shortcutOpenWebLinks
   settingsStore.saveShortcuts()
 }
 
@@ -1566,6 +1570,7 @@ function resetAllShortcuts() {
   settingsStore.shortcutQuickTodo = DEFAULTS.quickTodo
   settingsStore.shortcutOpenPromptLibrary = DEFAULTS.openPromptLibrary
   settingsStore.shortcutOpenOverview = DEFAULTS.openOverview
+  settingsStore.shortcutOpenWebLinks = DEFAULTS.shortcutOpenWebLinks
   settingsStore.saveShortcuts()
 }
 
@@ -1635,6 +1640,8 @@ function handleRecordingKeydown(e) {
     settingsStore.shortcutOpenPromptLibrary = shortcut
   } else if (recordingKey.value === 'openOverview') {
     settingsStore.shortcutOpenOverview = shortcut
+  } else if (recordingKey.value === 'openWebLinks') {
+    settingsStore.shortcutOpenWebLinks = shortcut
   }
 
   recordingKey.value = null
@@ -2340,7 +2347,7 @@ const onThemeChange = async () => {
   opacity: 0.7;
 }
 
-/* 可自定义快捷键值为空（如「打开提示词面板」默认不占用固定键）时展示「未设置」
+/* 可自定义快捷键值为空（如「打开个人数据面板」默认不占用固定键）时展示「未设置」
    占位：弱化为说明文案（虚线无底色），与已生效键帽区分；仅显示层兜底，
    点击后仍按原有录制逻辑进入录制态 */
 .shortcut-keys .shortcut-unset {

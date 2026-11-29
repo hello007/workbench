@@ -11,13 +11,15 @@ import { watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import Home from '../Home.vue'
-import { useUiStore, useDirectoryStore, useWorkspaceStore, useSettingsStore } from '../../store'
+import { useUiStore, useDirectoryStore, useWorkspaceStore, useSettingsStore, DEFAULTS } from '../../store'
 import { SIDEBAR_PANELS } from '../../store/sidebarPanels'
 
-// Mock Wails runtime
+// Mock Wails runtime：PersonalDataPanel 内嵌的 WebLinkCachePanel 经
+// utils/webLink.js import BrowserOpenURL，文件级 mock 须补该导出。
 vi.mock('../../../wailsjs/runtime/runtime', () => ({
   EventsOn: vi.fn(() => vi.fn()),
-  EventsOff: vi.fn()
+  EventsOff: vi.fn(),
+  BrowserOpenURL: vi.fn()
 }))
 
 // Mock Element Plus组件
@@ -77,11 +79,19 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   UpdateTempTodo: vi.fn(() => Promise.resolve()),
   SetTempTodoCompleted: vi.fn(() => Promise.resolve()),
   DeleteTempTodo: vi.fn(() => Promise.resolve()),
-  // 提示词面板（PromptLibraryPanel v-show 常驻挂载于 Home，挂载即 ListPrompts）
+  // 提示词面板（PersonalDataPanel 内嵌，v-show 常驻挂载于 Home，挂载即 ListPrompts）
   ListPrompts: vi.fn(() => Promise.resolve([])),
   AddPrompt: vi.fn(() => Promise.resolve({})),
   UpdatePrompt: vi.fn(() => Promise.resolve()),
   DeletePrompt: vi.fn(() => Promise.resolve()),
+  // 网页地址缓存签页（WebLinkCachePanel v-show 常驻挂载，挂载即拉列表与常用网址）
+  ListWebLinks: vi.fn(() => Promise.resolve([])),
+  ListFavoriteWebLinks: vi.fn(() => Promise.resolve([])),
+  AddWebLink: vi.fn(() => Promise.resolve({})),
+  UpdateWebLink: vi.fn(() => Promise.resolve({})),
+  DeleteWebLink: vi.fn(() => Promise.resolve()),
+  RecordWebLinkOpen: vi.fn(() => Promise.resolve({})),
+  AddWebLinksFromText: vi.fn(() => Promise.resolve({ added: 0, skipped: [], failed: [] })),
   // 概览面板（v-show 常驻挂载于 Home）：切到 overview 时拉取快照 + T4 门槛取证埋点。
   // 文件级 mock 需与真实绑定同名，否则 watch 命中后访问缺失导出会抛错。
   GetOverviewSnapshot: vi.fn(() => Promise.resolve(null)),
@@ -1606,7 +1616,7 @@ describe('Home.vue - handler 分支补充', () => {
     expect(AddTempTodoFromClipboard).toHaveBeenCalled()
   })
 
-  it('自定义快捷键打开提示词面板并拦截默认行为', () => {
+  it('自定义快捷键打开个人数据面板并拦截默认行为', () => {
     const ui = useUiStore()
     useSettingsStore().shortcutOpenPromptLibrary = 'Ctrl+Alt+K'
     ui.activePanel = 'directory'
@@ -1615,10 +1625,10 @@ describe('Home.vue - handler 分支补充', () => {
     wrapper.vm.handleGlobalKeydown(event)
 
     expect(event.preventDefault).toHaveBeenCalled()
-    expect(ui.activePanel).toBe('prompts')
+    expect(ui.activePanel).toBe('personal-data')
   })
 
-  it('打开提示词快捷键默认为空时不劫持任何按键', () => {
+  it('打开个人数据快捷键默认为空时不劫持任何按键', () => {
     const ui = useUiStore()
     useSettingsStore().shortcutOpenPromptLibrary = ''
     ui.activePanel = 'directory'
@@ -1628,6 +1638,36 @@ describe('Home.vue - handler 分支补充', () => {
 
     expect(event.preventDefault).not.toHaveBeenCalled()
     expect(ui.activePanel).toBe('directory')
+  })
+
+  it('Ctrl+Alt+W 置位网址速开弹窗标志位并拦截默认行为', () => {
+    const ui = useUiStore()
+    useSettingsStore().shortcutOpenWebLinks = DEFAULTS.shortcutOpenWebLinks
+    ui.webLinkQuickOpenVisible = false
+    const event = keyEvent({ key: 'w', ctrlKey: true, altKey: true, preventDefault: vi.fn() })
+
+    wrapper.vm.handleGlobalKeydown(event)
+
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(ui.webLinkQuickOpenVisible).toBe(true)
+  })
+
+  it('网址速开快捷键在输入框聚焦时放行，不置位标志位', () => {
+    const ui = useUiStore()
+    useSettingsStore().shortcutOpenWebLinks = DEFAULTS.shortcutOpenWebLinks
+    ui.webLinkQuickOpenVisible = false
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    const event = keyEvent({ key: 'w', ctrlKey: true, altKey: true, target: input, preventDefault: vi.fn() })
+
+    try {
+      wrapper.vm.handleGlobalKeydown(event)
+    } finally {
+      input.remove()
+    }
+
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(ui.webLinkQuickOpenVisible).toBe(false)
   })
 
   // T4 门槛取证：三个显式入口写入的进入来源必须是小写字面量（对齐 service 白名单）

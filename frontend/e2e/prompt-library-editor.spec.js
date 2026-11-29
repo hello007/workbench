@@ -36,10 +36,12 @@ const PROMPT = {
 
 const BASE_OVERRIDES = { ListPrompts: [PROMPT] }
 
-/** 打开首页并切到提示词面板，等条目渲染（确认 ListPrompts 已 resolve） */
+/** 打开首页并切到「个人数据」面板的「提示词」签页（PR3 容器默认落在网址签页），
+ *  等条目渲染（确认 ListPrompts 已 resolve） */
 async function openPromptPanel(page) {
   await page.goto('/')
-  await openPanel(page, 'prompts')
+  await openPanel(page, 'personal-data')
+  await page.locator('[data-tab="prompts"]').click()
   await expect(page.locator('.prompt-panel')).toBeVisible()
   await expect(page.locator(`[data-prompt-id="${PROMPT_ID}"]`)).toBeVisible()
 }

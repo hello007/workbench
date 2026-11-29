@@ -5,8 +5,9 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
  * UI 临时态 store
  *
  * 收敛原 Home.vue 本地 ref：activePanel + 终端3(terminalVisible/Height/Dir)
- * + 弹窗 visible×6(settingsVisible/updateDialogVisible/commandPaletteVisible/repoFilterVisible
- *   + contentSearchInit + repoFilterInitialDirId) + appVersion。
+ * + 弹窗 visible×7(settingsVisible/updateDialogVisible/commandPaletteVisible/
+ *   repoFilterVisible/webLinkQuickOpenVisible + contentSearchInit +
+ *   repoFilterInitialDirId) + appVersion。
  * 批次4 实现：纯 UI 态剥离 Home.vue，子组件直读直写 store，消除 visible/activePanel prop 透传。
  * 数据态（directories/selectedDirectoryId/selectedNode 等）仍留 Home.vue，批次5/6 处理。
  */
@@ -126,7 +127,8 @@ export const useUiStore = defineStore('ui', () => {
     tempTodoChangeSeq.value += 1
   }
 
-  // 弹窗 visible×6：设置 / 更新提示 / 命令面板 / 仓库筛选 + 内容搜索初始串 + 仓库筛选初始目录 id
+  // 弹窗 visible×7：设置 / 更新提示 / 命令面板 / 仓库筛选 / 网址速开
+  // + 内容搜索初始串 + 仓库筛选初始目录 id
   const settingsVisible = ref(false)
   const updateDialogVisible = ref(false)
   const updateInfo = ref({})
@@ -136,6 +138,16 @@ export const useUiStore = defineStore('ui', () => {
   // 仓库筛选器打开时初始锁定的工作目录 id（由 DirectoryTree 右键"仓库筛选器"触发，
   // 优先于 currentDirId）。每次打开后由 RepoFilterDialog 内 watch 消费，无需在此重置。
   const repoFilterInitialDirId = ref('')
+
+  // 网址速开弹窗可见态（PR2 只留快捷键置位入口，PR5 实现弹窗本体与外链出口）。
+  // 与 commandPaletteVisible 同款：Ctrl+Alt+W 重复按幂等置 true，关闭由弹窗
+  // v-model 复位；不入会话快照（弹窗态不跨重启恢复）。
+  const webLinkQuickOpenVisible = ref(false)
+
+  // 「个人数据」容器内部签页（PR3 前置裁决 1）：纯内存态，不入会话快照，
+  // 重启回默认「网页地址缓存」签页。不引入非法 activePanel，也不改
+  // model/session.go / app_session.go / models.ts 跨层契约。
+  const personalDataTab = ref('web-links')
 
   // 应用版本号（DirectoryTree :version 与 SettingsPanel "关于" 区均消费）
   const appVersion = ref('')
@@ -202,6 +214,8 @@ export const useUiStore = defineStore('ui', () => {
     contentSearchInit,
     repoFilterVisible,
     repoFilterInitialDirId,
+    webLinkQuickOpenVisible,
+    personalDataTab,
     appVersion,
     toggleTerminal,
     toggleTerminalFullscreen,

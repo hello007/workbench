@@ -40,6 +40,7 @@ describe('settings store - 默认值', () => {
     expect(DEFAULTS.delete).toBe('Delete')
     expect(DEFAULTS.commandPalette).toBe('Ctrl+P')
     expect(DEFAULTS.toggleTerminal).toBe('Ctrl+`')
+    expect(DEFAULTS.shortcutOpenWebLinks).toBe('Ctrl+Alt+W')
   })
 })
 
@@ -302,6 +303,12 @@ describe('settings store - checkConflict（含 rename/delete）', () => {
     // 与 quickTodo 默认值 Ctrl+Alt+N 比较：Alt+N 不是 Alt+数字，不误判
     expect(store.checkConflict('Ctrl+Alt+N', 'delete').key).toBe('quickTodo')
   })
+  it('与网址速开默认值 Ctrl+Alt+W 冲突（第 8 条自定义键纳入比较）', () => {
+    const store = useSettingsStore()
+    const c = store.checkConflict('Ctrl+Alt+W', 'rename')
+    expect(c).toBeTruthy()
+    expect(c.key).toBe('openWebLinks')
+  })
 })
 
 describe('settings store - loadShortcuts/saveShortcuts', () => {
@@ -318,7 +325,8 @@ describe('settings store - loadShortcuts/saveShortcuts', () => {
       shortcutRename: 'F5',
       shortcutCommandPalette: 'Ctrl+Shift+P',
       shortcutQuickTodo: 'Ctrl+Alt+T',
-      shortcutOpenPromptLibrary: 'Ctrl+Alt+K'
+      shortcutOpenPromptLibrary: 'Ctrl+Alt+K',
+      shortcutOpenWebLinks: 'Ctrl+Alt+Q'
     })
     const store = useSettingsStore()
     await store.loadShortcuts()
@@ -327,6 +335,7 @@ describe('settings store - loadShortcuts/saveShortcuts', () => {
     expect(store.shortcutQuickTodo).toBe('Ctrl+Alt+T')
     // 键名须与 Go AppSettings json tag 逐字一致（原名 shortcutPrompt 致保存静默丢失）
     expect(store.shortcutOpenPromptLibrary).toBe('Ctrl+Alt+K')
+    expect(store.shortcutOpenWebLinks).toBe('Ctrl+Alt+Q')
     // 未提供的字段回填默认（toggleTerminal/delete）
     expect(store.shortcutToggleTerminal).toBe(DEFAULTS.toggleTerminal)
     expect(store.shortcutDelete).toBe(DEFAULTS.delete)
@@ -357,13 +366,14 @@ describe('settings store - loadShortcuts/saveShortcuts', () => {
     expect(store.shortcutQuickTodo).toBe(DEFAULTS.quickTodo)
   })
 
-  it('saveShortcuts 将 6 个 shortcut 字段写入 settings 对象并保留其他字段', async () => {
+  it('saveShortcuts 将 8 个 shortcut 字段写入 settings 对象并保留其他字段', async () => {
     const existing = { shortcutCommandPalette: 'Ctrl+P', otherField: 'keep' }
     GetSettings.mockResolvedValue(existing)
     const store = useSettingsStore()
     store.shortcutRename = 'F5'
     store.shortcutQuickTodo = 'Ctrl+Alt+T'
     store.shortcutOpenPromptLibrary = 'Ctrl+Alt+K'
+    store.shortcutOpenWebLinks = 'Ctrl+Alt+Q'
     await store.saveShortcuts()
     expect(SaveSettings).toHaveBeenCalledTimes(1)
     const saved = SaveSettings.mock.calls[0][0]
@@ -371,6 +381,7 @@ describe('settings store - loadShortcuts/saveShortcuts', () => {
     expect(saved.shortcutRename).toBe('F5')
     expect(saved.shortcutQuickTodo).toBe('Ctrl+Alt+T')
     expect(saved.shortcutOpenPromptLibrary).toBe('Ctrl+Alt+K')
+    expect(saved.shortcutOpenWebLinks).toBe('Ctrl+Alt+Q')
     // store 当前值写入（commandPalette 默认 'Ctrl+P'）
     expect(saved.shortcutCommandPalette).toBe('Ctrl+P')
     // 默认值写入
@@ -425,6 +436,22 @@ describe('settings store - 侧边栏顺序 (normalizeSidebarOrder/sidebarShortcu
       expect(result.filter(id => id === 'ai')).toHaveLength(1)
       expect(result[0]).toBe('ai')
       expect(result).toHaveLength(DEFAULT_IDS.length)
+    })
+
+    it('老面板 id prompts 原位映射为 personal-data（不剔除、不追加末尾）', () => {
+      // 老磁盘配置：第 10 项仍是 'prompts'，且被用户移到首位。原位映射后
+      // 新 id 须留在首位，其余面板相对顺序不变（不得把新 id 追加到末尾）。
+      const legacyOrder = ['prompts', ...DEFAULT_IDS.filter(id => id !== 'personal-data')]
+      const result = normalizeSidebarOrder(legacyOrder)
+      expect(result[0]).toBe('personal-data')
+      expect(result).toEqual(['personal-data', ...DEFAULT_IDS.filter(id => id !== 'personal-data')])
+      expect(result).not.toContain('prompts')
+      expect(result).toHaveLength(DEFAULT_IDS.length)
+
+      // 老 id 与新 id 同时出现时，既有剔重逻辑保留首次出现
+      const mixed = normalizeSidebarOrder(['personal-data', 'prompts', ...DEFAULT_IDS.filter(id => id !== 'personal-data')])
+      expect(mixed[0]).toBe('personal-data')
+      expect(mixed.filter(id => id === 'personal-data')).toHaveLength(1)
     })
   })
 

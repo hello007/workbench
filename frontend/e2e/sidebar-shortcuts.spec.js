@@ -121,6 +121,30 @@ test.describe('侧边栏顺序：磁盘恢复（GetSettings 带 sidebarOrder）'
   })
 })
 
+test.describe('侧边栏顺序：老面板 id 迁移（提示词 → 个人数据）', () => {
+  test.use({
+    wailsOverrides: {
+      GetSettings: {
+        ...baseSettings,
+        // 老磁盘配置：第 10 项仍是 'prompts'，且被用户移到首位。名单从
+        // SIDEBAR_PANELS 派生（禁硬编码全量 id），仅把新 id 换回老 id。
+        sidebarOrder: ['prompts', ...DEFAULT_ORDER.filter(id => id !== 'personal-data')]
+      }
+    }
+  })
+
+  test('老 id 原位映射且用户自定义顺序不变，活动栏渲染序列无残留', async ({ page }) => {
+    await page.goto('/')
+    // 原位映射：老 'prompts' 在第一位 → 'personal-data' 仍在第一位（不被追加末尾）
+    await expect(page.locator('[data-panel-id]').first()).toHaveAttribute('data-panel-id', 'personal-data')
+    const rendered = await page.locator('[data-panel-id]').evaluateAll(
+      (els) => els.map((el) => el.getAttribute('data-panel-id'))
+    )
+    expect(rendered).toEqual(['personal-data', ...DEFAULT_ORDER.filter(id => id !== 'personal-data')])
+    expect(rendered).not.toContain('prompts')
+  })
+})
+
 test.describe('侧边栏顺序：设置区上移调整', () => {
   test.use({ wailsOverrides: { GetSettings: baseSettings } })
 

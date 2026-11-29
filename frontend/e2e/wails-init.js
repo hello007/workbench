@@ -201,6 +201,12 @@ export function injectWailsMocks(returnValues) {
     handlers.push(wrapped)
     return off
   }
+  // BrowserOpenURL 是外链打开唯一出口（docs/spec/url-opening.md）：E2E 下不弹真实
+  // 系统浏览器，改记入 __wailsCalls（与 bound method 同一调用记录面），供用例经
+  // fixtures.js getWailsCalls(page, 'BrowserOpenURL') 断言协议守卫后的转发参数。
+  // 注意：桌面/浏览器通道下 window.runtime 均可能被替换，但 E2E 因 addInitScript
+  // 已注入 window.go.main.App，installBrowserTransport() 判定桌面模式直接 return，
+  // 故本 stub 稳定生效。
   window.runtime = {
     EventsOn: (name, callback) => registerHandler(name, callback, false),
     EventsOnMultiple: (name, callback) => registerHandler(name, callback, false),
@@ -214,7 +220,9 @@ export function injectWailsMocks(returnValues) {
     EventsEmit: function (name) {
       dispatch(name, Array.prototype.slice.call(arguments, 1))
     },
-    BrowserOpenURL: () => {},
+    BrowserOpenURL: (url) => {
+      (window.__wailsCalls || (window.__wailsCalls = [])).push({ method: 'BrowserOpenURL', args: [url] })
+    },
     WindowReload: () => {},
     LogPrint: () => {},
     LogTrace: () => {},

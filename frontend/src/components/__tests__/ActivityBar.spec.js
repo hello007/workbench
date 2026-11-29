@@ -290,7 +290,7 @@ describe('ActivityBar - 侧边栏顺序与快捷键编号提示', () => {
     expect(hints[0]).toBe('工作目录 (Alt+1)')
     expect(hints[8]).toBe('临时待办 (Alt+9)')
     // 第 10 项起超出 Alt+1..9 固定映射，不显示「Alt+10」这类不会触发的误导提示
-    expect(hints[9]).toBe('提示词')
+    expect(hints[9]).toBe('个人数据')
     expect(hints[10]).toBe('概览')
   })
 

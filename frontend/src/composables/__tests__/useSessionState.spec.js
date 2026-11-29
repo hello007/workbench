@@ -187,14 +187,22 @@ describe('useSessionState - applySessionState', () => {
     }
   })
 
-  it('恢复新增一级面板 branchcompare / todo / prompts（白名单漂移修复回归）', () => {
+  it('恢复新增一级面板 branchcompare / todo / personal-data（白名单漂移修复回归）', () => {
     const uiStore = useUiStore()
-    for (const panelId of ['branchcompare', 'todo', 'prompts']) {
+    for (const panelId of ['branchcompare', 'todo', 'personal-data']) {
       uiStore.activePanel = 'directory'
       const touched = applySessionState({ activePanel: panelId })
       expect(touched, `面板 ${panelId} 应恢复`).toBe(true)
       expect(uiStore.activePanel).toBe(panelId)
     }
+  })
+
+  it('老面板 id prompts 恢复为 personal-data（面板改名原位迁移）', () => {
+    const uiStore = useUiStore()
+    uiStore.activePanel = 'directory'
+    const touched = applySessionState({ activePanel: 'prompts' })
+    expect(touched, '老 activePanel 应视为有效恢复而非静默回退').toBe(true)
+    expect(uiStore.activePanel).toBe('personal-data')
   })
 
   it('SIDEBAR_PANELS 全量 id 均可恢复（白名单与其同源，新增面板无需二次登记）', () => {

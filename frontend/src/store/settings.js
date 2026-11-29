@@ -15,12 +15,16 @@ const DEFAULTS = {
   // 临时待办「从剪贴板快速记录」。不用 Ctrl+Shift+N：浏览器访问模式下会被
   // Chrome/Edge 吞掉（打开隐身窗口）；Ctrl+Alt+N 在 WebView2 与浏览器下均无默认动作。
   quickTodo: 'Ctrl+Alt+N',
-  // 打开「提示词」面板。默认空 = 不占用任何按键（Alt+数字 已被侧边栏固定占用，
-  // 其余组合键留给用户按需录制）。
+  // 打开「个人数据」面板。默认空 = 不占用任何按键（Alt+数字 已被侧边栏固定占用，
+  // 其余组合键留给用户按需录制）。json key / store 键名沿用老提示词面板命名
+  // shortcutOpenPromptLibrary，避免老设置被 Go 反序列化静默丢弃。
   openPromptLibrary: '',
   // 打开「概览」面板（第 11 个侧边栏面板，同样不在 Alt+1..9 固定映射内）。
   // 默认空 = 不占用按键，由用户按需录制。
-  openOverview: ''
+  openOverview: '',
+  // 打开网址速开弹窗。与 Alt+1..9 / F5 / Ctrl+C/X/V / Ctrl+P / Ctrl+` / F2 /
+  // Delete / Ctrl+Alt+N 均无冲突；清空或重置一律恢复默认值，不提供「禁用」语义。
+  shortcutOpenWebLinks: 'Ctrl+Alt+W'
 }
 
 /**
@@ -39,16 +43,23 @@ export { SIDEBAR_PANELS } from './sidebarPanels'
 const SIDEBAR_PANEL_IDS = new Set(SIDEBAR_PANELS.map(p => p.id))
 
 /**
- * 归一化侧边栏顺序配置：剔除未知 id（面板已移除的历史残留）、重复 id 保留首次
- * 出现、缺失面板按默认顺序追加末尾；空/非数组输入回退默认顺序（老配置无
- * sidebarOrder 字段 = nil = 默认顺序，向后兼容）。
+ * 归一化侧边栏顺序配置：老面板 id 先经别名表原位替换（面板改名迁移），再剔除
+ * 未知 id（面板已移除的历史残留）、重复 id 保留首次出现、缺失面板按默认顺序
+ * 追加末尾；空/非数组输入回退默认顺序（老配置无 sidebarOrder 字段 = nil =
+ * 默认顺序，向后兼容）。
  * 返回新数组，不改入参（GetSettings 返回值只读纪律）。
  */
+// 老 id → 新 id 别名表：面板从「提示词」改名为「个人数据」后，磁盘
+// settings.json 里的老 id 须原位替换；否则会被当未知项剔除，新面板追加到末尾，
+// 用户自定义顺序被静默改写。别名只作用于归一化入口，不写回磁盘（保存链路自然落新 id）。
+const LEGACY_SIDEBAR_PANEL_ALIASES = { prompts: 'personal-data' }
+
 export function normalizeSidebarOrder(order) {
   if (!Array.isArray(order)) return [...SIDEBAR_DEFAULT_ORDER]
   const seen = new Set()
   const result = []
-  for (const id of order) {
+  for (const rawId of order) {
+    const id = LEGACY_SIDEBAR_PANEL_ALIASES[rawId] || rawId
     if (!SIDEBAR_PANEL_IDS.has(id) || seen.has(id)) continue
     seen.add(id)
     result.push(id)
@@ -335,6 +346,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const shortcutQuickTodo = ref(DEFAULTS.quickTodo)
   const shortcutOpenPromptLibrary = ref(DEFAULTS.openPromptLibrary)
   const shortcutOpenOverview = ref(DEFAULTS.openOverview)
+  const shortcutOpenWebLinks = ref(DEFAULTS.shortcutOpenWebLinks)
   // 个人看板「概览」M2「久未推进仓库」阈值天数（后端 settings.dashboard 段，
   // 默认 7，设置页提供 7/14/30 三档）。快照里的 StaleDays 由后端回传，本字段
   // 只用于设置页展示与保存。
@@ -570,6 +582,7 @@ export const useSettingsStore = defineStore('settings', () => {
       shortcutQuickTodo.value = settings.shortcutQuickTodo || DEFAULTS.quickTodo
       shortcutOpenPromptLibrary.value = settings.shortcutOpenPromptLibrary || DEFAULTS.openPromptLibrary
       shortcutOpenOverview.value = settings.shortcutOpenOverview || DEFAULTS.openOverview
+      shortcutOpenWebLinks.value = settings.shortcutOpenWebLinks || DEFAULTS.shortcutOpenWebLinks
       staleRepoDays.value = settings.dashboard?.staleRepoDays || 7
       sidebarOrder.value = normalizeSidebarOrder(settings.sidebarOrder)
     } catch {
@@ -580,6 +593,7 @@ export const useSettingsStore = defineStore('settings', () => {
       shortcutQuickTodo.value = DEFAULTS.quickTodo
       shortcutOpenPromptLibrary.value = DEFAULTS.openPromptLibrary
       shortcutOpenOverview.value = DEFAULTS.openOverview
+      shortcutOpenWebLinks.value = DEFAULTS.shortcutOpenWebLinks
       staleRepoDays.value = 7
       sidebarOrder.value = [...SIDEBAR_DEFAULT_ORDER]
     }
@@ -606,6 +620,7 @@ export const useSettingsStore = defineStore('settings', () => {
     settings.shortcutQuickTodo = shortcutQuickTodo.value
     settings.shortcutOpenPromptLibrary = shortcutOpenPromptLibrary.value
     settings.shortcutOpenOverview = shortcutOpenOverview.value
+    settings.shortcutOpenWebLinks = shortcutOpenWebLinks.value
     await SaveSettings(settings)
   }
 
@@ -634,7 +649,8 @@ export const useSettingsStore = defineStore('settings', () => {
       { key: 'delete', value: shortcutDelete.value },
       { key: 'quickTodo', value: shortcutQuickTodo.value },
       { key: 'openPromptLibrary', value: shortcutOpenPromptLibrary.value },
-      { key: 'openOverview', value: shortcutOpenOverview.value }
+      { key: 'openOverview', value: shortcutOpenOverview.value },
+      { key: 'openWebLinks', value: shortcutOpenWebLinks.value }
     ]
     for (const item of all) {
       if (item.key === excludeKey) continue
@@ -651,6 +667,7 @@ export const useSettingsStore = defineStore('settings', () => {
     shortcutQuickTodo,
     shortcutOpenPromptLibrary,
     shortcutOpenOverview,
+    shortcutOpenWebLinks,
     staleRepoDays,
     saveDashboardSettings,
     sidebarOrder,

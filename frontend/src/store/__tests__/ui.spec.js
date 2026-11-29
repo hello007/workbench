@@ -38,6 +38,7 @@ describe('ui store', () => {
       expect(store.updateDialogVisible).toBe(false)
       expect(store.commandPaletteVisible).toBe(false)
       expect(store.repoFilterVisible).toBe(false)
+      expect(store.webLinkQuickOpenVisible).toBe(false)
     })
 
     it('updateInfo 默认空对象，其余派生态默认空', () => {

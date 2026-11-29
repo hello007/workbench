@@ -98,7 +98,7 @@
              v-show 常驻挂载：切走再切回保留搜索关键字、展开态与草稿。
              全局快捷键经 ref 调 quickAddFromClipboard，不依赖面板是否可见。 -->
         <TempTodoPanel ref="tempTodoPanelRef" v-show="uiStore.activePanel === 'todo'" />
-        <PromptLibraryPanel v-show="uiStore.activePanel === 'prompts'" />
+        <PersonalDataPanel v-show="uiStore.activePanel === 'personal-data'" />
         <!-- 个人看板概览：只读聚合 3 域 5 卡（M1–M5），与三栏区 v-show 互斥。
              切走再切回不丢快照，刷新策略由面板内 TTL 控制。 -->
         <OverviewView v-show="uiStore.activePanel === 'overview'" />
@@ -125,6 +125,7 @@
     <RepoFilterDialog
       @locate="onRepoLocate"
     />
+    <WebLinkQuickOpenDialog />
   </div>
 </template>
 
@@ -140,7 +141,7 @@ import AiFunctionPanel from '../components/AiFunctionPanel.vue'
 import AiChatPanel from '../components/AiChatPanel.vue'
 import AssetsPanel from '../components/AssetsPanel.vue'
 import TempTodoPanel from '../components/TempTodoPanel.vue'
-import PromptLibraryPanel from '../components/PromptLibraryPanel.vue'
+import PersonalDataPanel from '../components/PersonalDataPanel.vue'
 import StatsView from './StatsView.vue'
 import DashboardView from './DashboardView.vue'
 import OverviewView from './OverviewView.vue'
@@ -150,6 +151,7 @@ import TerminalPanel from '../components/TerminalPanel.vue'
 import CommandPalette from '../components/CommandPalette.vue'
 import UpdateDialog from '../components/UpdateDialog.vue'
 import RepoFilterDialog from '../components/RepoFilterDialog.vue'
+import WebLinkQuickOpenDialog from '../components/WebLinkQuickOpenDialog.vue'
 import { useRecentAccess } from '../composables/useRecentAccess'
 import { restoreSession, applySessionState, startSessionAutoSave } from '../composables/useSessionState'
 import { findOwningDirectory } from '../utils/pathMatch'
@@ -586,24 +588,36 @@ const handleGlobalKeydown = (e) => {
     return
   }
 
-  // 打开「提示词」面板（快捷键可自定义，默认空 = 未启用）。第 10 个侧边栏面板
+  // 打开「个人数据」面板（快捷键可自定义，默认空 = 未启用）。第 10 个侧边栏面板
   // 不在 Alt+1..9 固定映射内，靠这条自定义快捷键补可达性。焦点判定与侧边栏切换
   // 一致：输入框/对话框/终端聚焦时放行，避免打断输入。
   if (matchShortcut(e, settingsStore.shortcutOpenPromptLibrary)) {
     if (isEditableTarget(e.target) || isAnyOverlayOpen() || isTerminalFocused()) return
     e.preventDefault()
-    uiStore.activePanel = 'prompts'
+    uiStore.activePanel = 'personal-data'
     return
   }
 
   // 打开「概览」面板（快捷键可自定义，默认空 = 未启用）。第 11 个侧边栏面板，
-  // 与提示词面板同款补位逻辑；焦点判定一致。
+  // 与个人数据面板同款补位逻辑；焦点判定一致。
   if (matchShortcut(e, settingsStore.shortcutOpenOverview)) {
     if (isEditableTarget(e.target) || isAnyOverlayOpen() || isTerminalFocused()) return
     e.preventDefault()
     // T4 门槛取证：仅此快捷键属「主动打开概览」三个显式入口之一，先登记来源再切面板
     uiStore.setOverviewEntrySource('shortcut')
     uiStore.activePanel = 'overview'
+    return
+  }
+
+  // 打开网址速开弹窗（默认 Ctrl+Alt+W，可自定义）。PR5 已落地
+  // WebLinkQuickOpenDialog 组件与 openWebLink 外链出口（Home 已挂载该组件，
+  // 弹窗 watch 消费标志位后加载全量网址并聚焦输入框）；本分支只置位标志。
+  // 三个焦点守卫与 quickTodo / openPromptLibrary 分支一致，不抢占输入框、终端
+  // 与已打开的弹窗。
+  if (matchShortcut(e, settingsStore.shortcutOpenWebLinks)) {
+    if (isEditableTarget(e.target) || isAnyOverlayOpen() || isTerminalFocused()) return
+    e.preventDefault()
+    uiStore.webLinkQuickOpenVisible = true
     return
   }
 

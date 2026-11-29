@@ -348,9 +348,9 @@ describe('SettingsPanel.vue', () => {
     wrapper = await createWrapper()
     const shortcutsTab = wrapper.findAll('.settings-nav-item')[3]
     await shortcutsTab.trigger('click')
-    // 7 可自定义 + 5 固定（含 Alt+1..9 侧边栏面板切换说明行；快捷键行不含侧边栏
+    // 8 可自定义 + 5 固定（含 Alt+1..9 侧边栏面板切换说明行；快捷键行不含侧边栏
     // 顺序行——后者为独立 sidebar-order-item）
-    expect(wrapper.findAll('.shortcut-item:not(.sidebar-order-item)').length).toBe(12)
+    expect(wrapper.findAll('.shortcut-item:not(.sidebar-order-item)').length).toBe(13)
     expect(wrapper.findAll('.sidebar-order-item').length).toBe(11)
   })
 
@@ -780,8 +780,8 @@ describe('SettingsPanel.vue', () => {
     const rowOf = (action) => wrapper.findAll('.shortcut-item')
       .find(r => r.find('.shortcut-action').text() === action)
 
-    // 打开提示词面板默认不占固定键（store 默认空串）→ 按键区显示弱化占位
-    const promptRow = rowOf('打开提示词面板')
+    // 打开个人数据面板默认不占固定键（store 默认空串）→ 按键区显示弱化占位
+    const promptRow = rowOf('打开个人数据面板')
     expect(promptRow).toBeTruthy()
     expect(promptRow.find('.shortcut-unset').exists()).toBe(true)
     expect(promptRow.find('.shortcut-keys').text()).toContain('未设置')
@@ -807,7 +807,7 @@ describe('SettingsPanel.vue', () => {
 
 // ---- 侧边栏顺序调整区（快捷键 tab 内；上移/下移相邻交换 + 恢复默认）----
 describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
-  const DEFAULT_IDS = ['directory', 'ai', 'ai-chat', 'toolbox', 'assets', 'dashboard', 'stats', 'branchcompare', 'todo', 'prompts', 'overview']
+  const DEFAULT_IDS = ['directory', 'ai', 'ai-chat', 'toolbox', 'assets', 'dashboard', 'stats', 'branchcompare', 'todo', 'personal-data', 'overview']
 
   let wrapper
 
@@ -835,7 +835,7 @@ describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
     expect(rows.length).toBe(DEFAULT_IDS.length)
     expect(rows[0].text()).toContain('1. 工作目录')
     expect(rows[8].text()).toContain('9. 临时待办')
-    expect(rows[9].text()).toContain('10. 提示词')
+    expect(rows[9].text()).toContain('10. 个人数据')
     expect(rows[10].text()).toContain('11. 概览')
     // 边界禁用：首行无上移、末行无下移
     expect(rows[0].findAll('button').find(b => b.text().includes('上移')).attributes('disabled')).toBeDefined()

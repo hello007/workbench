@@ -77,12 +77,15 @@ async function primeClipboard(page) {
   await page.evaluate((t) => navigator.clipboard.writeText(t), CLIPBOARD_SENTINEL)
 }
 
-/** 打开首页并切到提示词面板，等初始列表加载完成（空态渲染） */
+/** 打开首页并切到「个人数据」面板的「提示词」签页，等初始列表加载完成（空态渲染）。
+ *  PR3 起容器默认落在「网页地址缓存」签页，两个签页 v-show 常驻挂载，故须先点
+ *  语义锚 [data-tab="prompts"] 让 .prompt-panel 可见（语义锚与组件单测同源）。 */
 async function openPromptPanel(page) {
   await page.goto('/')
   // 不在此处置前：剪贴板焦点要求在 primeClipboard / readClipboard 内部各自处理
   // （每次读写前置前），避免与助手函数重复调用。
-  await openPanel(page, 'prompts')
+  await openPanel(page, 'personal-data')
+  await page.locator('[data-tab="prompts"]').click()
   await expect(page.locator('.prompt-panel')).toBeVisible()
   await expect(page.locator('.prompt-panel .prompt-empty')).toContainText('暂无提示词')
 }

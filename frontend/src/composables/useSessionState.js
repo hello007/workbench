@@ -27,6 +27,13 @@ import { GetSessionState, SaveSessionState } from '../../wailsjs/go/main/App'
  */
 const VALID_PANELS = new Set(SIDEBAR_PANELS.map(p => p.id))
 
+/**
+ * 老面板 id → 新 id 别名表：一级面板从「提示词」改名为「个人数据」后，老
+ * data/session.json 里的 activePanel='prompts' 须原位映射，否则会被判非法并
+ * 静默回退 directory。仅用于恢复侧，构建快照侧始终产出新 id。
+ */
+const LEGACY_ACTIVE_PANEL_ALIASES = { prompts: 'personal-data' }
+
 /** debounce 写入间隔（毫秒），避免高频 IO（每次 store 变化合并为一次写入）。 */
 const SAVE_DEBOUNCE_MS = 2000
 
@@ -73,9 +80,11 @@ export function applySessionState(state) {
   const uiStore = useUiStore()
   let touched = false
 
-  // 恢复活动面板（非法值忽略，保持默认 directory）
-  if (state.activePanel && VALID_PANELS.has(state.activePanel)) {
-    uiStore.activePanel = state.activePanel
+  // 恢复活动面板（非法值忽略，保持默认 directory）。老面板 id 先经别名表原位
+  // 映射，避免「提示词」→「个人数据」改名后老 session.json 静默回退 directory。
+  const requestedPanel = LEGACY_ACTIVE_PANEL_ALIASES[state.activePanel] || state.activePanel
+  if (state.activePanel && VALID_PANELS.has(requestedPanel)) {
+    uiStore.activePanel = requestedPanel
     touched = true
   }
 
