@@ -110,6 +110,12 @@ type AppError struct {
 | `ErrCodeTempTodoClipboardFailed` | `E_TEMP_TODO_CLIPBOARD_FAILED` | 临时待办（侧边栏 `todo` 面板） | error（剪贴板读取失败：打开失败或剪贴板工具缺失，`WrapAppError` 保留根因；前端 `handleError` 弹 error 并带前缀） |
 | `ErrCodeTempTodoExportFailed` | `E_TEMP_TODO_EXPORT_FAILED` | 临时待办（侧边栏 `todo` 面板） | error（导出目录为空/非绝对路径/不存在/不是目录，或当天 Markdown 追加写入失败；2026-11-10 临时待办二期新增，`TempTodoService.ExportMarkdown` 在目录校验与 `appendTempTodoMarkdown` 失败分支返回，前端 `handleError` 弹 error 并带前缀；该能力仅桌面模式，`App.ExportTempTodosMarkdown` 已入 `RPCHiddenMethods`） |
 | `ErrCodeTempTodoImportFailed` | `E_TEMP_TODO_IMPORT_FAILED` | 临时待办（侧边栏 `todo` 面板） | error（Markdown 导入批量落盘失败；2026-11-10 临时待办三期新增，`TempTodoService.AddMany` 在 `saveLocked` 失败分支返回，整批回滚内存态，前端 `handleError` 弹 error 并带前缀。导入入口仅桌面模式，`App.AddTempTodos` 为纯数据面方法，与 `AddTempTodo` 同口径不进 `RPCHiddenMethods`） |
+| `ErrCodeWebLinkURLInvalid` | `E_WEB_LINK_URL_INVALID` | 网页地址缓存（侧边栏「个人数据」） | warning（网址为空/格式非法/非 http(s) 协议；`normalizeWebLinkURL` 单点在落盘前拒绝，2026-11-28 个人数据侧边栏 PR1 新增） |
+| `ErrCodeWebLinkPathInvalid` | `E_WEB_LINK_PATH_INVALID` | 网页地址缓存（侧边栏「个人数据」） | warning（目录路径含空段/相对段/NUL/%/_/\|/控制字符；`normalizeWebLinkPath` 单点拒绝，防「恰等或 prefix/」边界匹配被破坏） |
+| `ErrCodeWebLinkNotFound` | `E_WEB_LINK_NOT_FOUND` | 网页地址缓存（侧边栏「个人数据」） | warning（目标条目不存在或已被删除，列表已过期；`Update`/`Delete`/`RecordOpen` 按 ID 未命中返回，前端重拉列表） |
+| `ErrCodeWebLinkDuplicate` | `E_WEB_LINK_DUPLICATE` | 网页地址缓存（侧边栏「个人数据」） | warning（单条新增/编辑强制 URL 去重：归一化 URL 与既有**其他**记录重复时新增拒绝、编辑改 URL 撞车拒绝，编辑不改 URL 放行；`webLinkURLConflict` 复用 `webLinkURLKeys` 单点，与 `mergeWebLinks` 同口径，排除自身 ID 防误判） |
+| `ErrCodeWebLinkFolderMoveInvalid` | `E_WEB_LINK_FOLDER_MOVE_INVALID` | 网页地址缓存（侧边栏「个人数据」） | warning（目录改键非法：操作虚拟根/移入自身子树/旧前缀零命中；`rewriteWebLinkPath` 单点拒绝，改键不发生） |
+| `ErrCodeWebLinkImportInvalid` | `E_WEB_LINK_IMPORT_INVALID` | 网页地址缓存（侧边栏「个人数据」） | error（`ImportJSON` 整批校验失败或一次性落盘失败；非法 JSON/字段类型错/schemaVersion 不兼容/单条 URL 或路径非法/落盘失败，整批不落盘无半态） |
 | `ErrCodeRPCBadRequest` | `E_RPC_BAD_REQUEST` | RPC 协议层（serve 浏览器模式） | error（请求体非法/方法不允许） |
 | `ErrCodeRPCMethodNotFound` | `E_RPC_METHOD_NOT_FOUND` | RPC 协议层（serve 浏览器模式） | error（方法不存在或未导出） |
 | `ErrCodeRPCMethodUnsupported` | `E_RPC_METHOD_UNSUPPORTED` | RPC 协议层（serve 浏览器模式） | error（签名形态不受支持，如变参） |

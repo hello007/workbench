@@ -67,6 +67,7 @@
 |[prompt-library.md](prompt-library.md)|提示词管理契约（侧边栏「提示词」）：`Prompt` 模型与 `data/prompts.json` 原子写（标题/正文必填、100/20000 rune 上限、加载剔除脏条目）；占位符 `{{名称}}` / `{{名称:默认值}}` 宽松单行规则（名称≤30 码点、默认值≤200 码点、均不含花括号与换行，以首个半角冒号分隔；同名以首次定义为准、去重全部替换、三级回退：填写值→默认值→保留原样、不做转义）与前端单点 `utils/promptPlaceholders.js`（parsePlaceholder / extractPlaceholderDefs / applyPlaceholders）及 Go `renderPrompt` / `BuildStagePrompt` 同语义；复制两出口与失败保持弹窗；新增侧边栏面板六处同步清单（第 10 项起无 `Alt+数字` 固定映射，tooltip 禁拼 `Alt+N`）；编辑弹窗聚焦标题末尾、`Ctrl/Cmd+S` 保存、关闭复位草稿|
 |[dashboard-metrics.md](dashboard-metrics.md)|个人数据看板指标口径契约（T0 锁定组合 A，T3 扩展五档）：主看板 5 模块 M1 待收尾仓库 / M2 久未推进仓库（默认 7 天可调）/ M3 待办积压 / M4 AI 成本 / M5 AI 成功率（canceled 不进分母）；M1–M3 快照/全量不加时间范围，控件仅覆盖 M4/M5 五档 今日/本周/近7/30/90（自然日边界、默认本周、无365），`AIOverview` 纯增量 `RangeKey`+`Selected` 且前端只读 `ai.selected`；失败态快照不复用 TTL、AI 90 天/2000 条保留上限常显、behind 标上次 fetch 近似；§10 为 T3 跨层 code-spec（签名/错误矩阵/测试断言点）|
 |[overview-open-tracking.md](overview-open-tracking.md)|概览面板主动打开埋点（T4 门槛取证）：`RecordOverviewOpen` 白名单三档单点、`overviewEntrySource` 消费即清、`data/overview_opens.log` 独立 O_APPEND JSONL 禁复用 `AuditLogger`、双通道同文件、判定日只读不新增 RPC 出口；含七节 code-spec 与测试断言点|
+|[web-links.md](web-links.md)|网页地址缓存契约（侧边栏「个人数据」）：`WebLink` 全字段与 `data/web_links.json` 原子写、损坏留底、写路径失败回滚；六个单点（normalizeWebLinkURL / mergeWebLinks / rewriteWebLinkPath / webLinkPathBoundaryMatch / buildWebLinkFolderCountMap / openWebLink）；10 个 App 方法、`wailsjs` 三处手同步禁令、6 个 `E_WEB_LINK_*` 四处同步、`AppServices` 两处装配；决策 12 全量开放与父任务隐私约定差异（供父任务复核）；Go 只做文本进出，前端按 `isBrowserChannel()` 分流导入导出（浏览器禁原生对话框、禁裸 atob）；`Ctrl+Alt+W` 速开先消费返回值再记录；七项已接受边界与 T4 后续 PR|
 
 ## 新增文档约定
 
@@ -78,4 +79,4 @@
 
 **迁移记录：** 2026-09-07 自 `.trellis/spec/backend/cross-layer-contracts.md` 经 `git mv` 迁入（保留 git 历史）；原 `.trellis/spec/` 下空模板与通用 guides 一并删除。
 
-**最后更新：** 2026-11-27
+**最后更新：** 2026-11-29

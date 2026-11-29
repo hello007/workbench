@@ -228,6 +228,8 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 |个人看板 T4 埋点：`validOverviewOpenSource` 白名单 `click`/`shortcut`/`alt` 单点；`overviewEntrySource` 消费即清；`data/overview_opens.log` append-only 禁复用 `AuditLogger`；`RecordOverviewOpen` 不进 `RPCHiddenMethods`|[overview-open-tracking.md](docs/spec/overview-open-tracking.md)|
 |E2E 可写目录禁落 Go 遍历范围：构建产物 `frontend/.e2e-dist`、工件 `.e2e-artifacts`（`.` 前缀 Go 跳过 `./...`），禁复用 `dist`/`test-results`；`frontend/go.mod` 反例（跨模块 embed 报错）；chat `started` 须先于 `output` 投递|[test-stability.md §9](docs/spec/test-stability.md)|
 |AI 通用补答 `RunAiAnswer`：`GetAiTaskState` 取 SessionID → `RunStage --resume`，校验走 `validateAiAnswer`+`IsTaskCanceled`；**禁自动批准/禁加 `--yes`**、**禁改 `model/`**；续段禁带 `--json-schema`；App 方法按跨层规则同步（`models.ts` 本次无变更），禁入 `RPCHiddenMethods`|[ai-structured-output.md](docs/spec/ai-structured-output.md)|
+|网址域决策 12 全量开放（10 个方法**禁入 `RPCHiddenMethods`**，与父任务隐私约定差异见交付说明）；导入导出 Go 只做 `ExportWebLinksJSON`/`ImportWebLinksJSON` 文本进出，前端 `webLinkFile.js` 按 `isBrowserChannel()` 分流（浏览器禁调原生对话框、还原走 `decodeBase64Utf8` **禁裸 `atob`**）；外链唯一出口 `openWebLink`（http(s) 守卫）|[web-links.md](docs/spec/web-links.md)|
+|网址数据面 `data/web_links.json` 走 `util.SaveJSON` 原子写 + `util.BackupCorruptFile` 留底、写路径失败回滚内存态；目录前缀单点 `webLinkPathBoundaryMatch`（段边界 + EqualFold，**禁裸 `startsWith`**）、计数固定 `FOLDER_LEAF`；`Ctrl+Alt+W` 速开**先消费 `openWebLink()` 返回值**再 `RecordWebLinkOpen`；6 个 `E_WEB_LINK_*` 四处同步 + `wailsjs` 三处手同步|[web-links.md](docs/spec/web-links.md)|
 ## 5. 项目长期记忆（docs/memory）
 
 项目长期记忆存放于 `docs/memory/`（git 版本管理，跨机器可用），**是唯一权威源**，user 级自动记忆目录已废弃（2026-10-20 迁移）。
@@ -298,5 +300,5 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 
 ---
 
-**最后更新：** 2026-11-27
-**文档版本：** v2.51
+**最后更新：** 2026-11-29
+**文档版本：** v2.52
