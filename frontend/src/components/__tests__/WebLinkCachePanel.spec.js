@@ -63,7 +63,17 @@ vi.mock('../../../wailsjs/runtime/runtime', () => ({
 vi.mock('@element-plus/icons-vue', () => {
   // name 避开 HTML 保留标签（link 会触发 Vue "reserved HTML elements" 警告）
   const stub = (name) => ({ name: `WebLinkIcon${name}`, template: `<span class="i-${name}" />` })
-  return { Link: stub('Link'), Plus: stub('Plus'), Upload: stub('Upload') }
+  return {
+    Link: stub('Link'),
+    Plus: stub('Plus'),
+    Upload: stub('Upload'),
+    TopRight: stub('TopRight'),
+    EditPen: stub('EditPen'),
+    Check: stub('Check'),
+    Box: stub('Box'),
+    Star: stub('Star'),
+    Delete: stub('Delete')
+  }
 })
 
 enableAutoUnmount(afterEach)
@@ -205,7 +215,7 @@ describe('WebLinkCachePanel', () => {
     mocks.confirm.mockResolvedValue(true)
   })
 
-  it('挂载拉取列表与常用网址，渲染标题 / 网址 / 标签 / 路径 / 备注 / 打开次数', async () => {
+  it('挂载拉取列表与常用网址，渲染标题 / 网址 / 标签 / 备注 / 打开次数，卡片内不渲染目录路径', async () => {
     const wrapper = await mountPanel()
     expect(mocks.list).toHaveBeenCalledTimes(1)
     expect(mocks.favorites).toHaveBeenCalledTimes(1)
@@ -213,10 +223,50 @@ describe('WebLinkCachePanel', () => {
     const row = rowOf(wrapper, 'l1')
     expect(row.find('.link-title').text()).toBe('接口文档')
     expect(row.find('.link-url').text()).toBe('https://example.com/api')
-    expect(row.find('.link-path').text()).toBe('dev/api')
+    // 目录归属由左侧目录树承载，卡片内不再渲染路径
+    expect(row.find('.link-path').exists()).toBe(false)
     expect(row.find('.link-note').text()).toBe('待评审')
     expect(row.findAll('.link-tag').map(t => t.text())).toEqual(['后端', '文档'])
     expect(row.find('.link-open-count').text()).toContain('0')
+    // 单行截断的字段均以 title 提供全文
+    expect(row.find('.link-title').attributes('title')).toBe('接口文档')
+    expect(row.find('.link-url').attributes('title')).toBe('https://example.com/api')
+    expect(row.find('.link-note').attributes('title')).toBe('待评审')
+    expect(row.findAll('.link-tag').map(t => t.attributes('title'))).toEqual(['后端', '文档'])
+    // 6 个图标操作入口常显，data-action 与可访问名保留
+    const actions = row.find('.link-actions')
+    expect(actions.findAll('button')).toHaveLength(6)
+    expect(actions.find('[data-action="open"]').attributes('aria-label')).toBe('打开')
+    expect(actions.find('[data-action="delete"]').attributes('title')).toBe('删除')
+  })
+
+  it('状态按钮的可访问名随条目状态翻转', async () => {
+    const wrapper = await mountPanel()
+    // l1 未读未归档未固定：按钮提示正向动作
+    const unreadRow = rowOf(wrapper, 'l1')
+    expect(unreadRow.find('[data-action="read"]').attributes('title')).toBe('标为已读')
+    expect(unreadRow.find('[data-action="read"]').attributes('aria-label')).toBe('标为已读')
+    expect(unreadRow.find('[data-action="archive"]').attributes('aria-label')).toBe('归档')
+    expect(unreadRow.find('[data-action="pin"]').attributes('aria-label')).toBe('固定')
+
+    // l2 已读且已固定：按钮提示反向动作
+    const readRow = rowOf(wrapper, 'l2')
+    expect(readRow.find('[data-action="read"]').attributes('title')).toBe('标为未读')
+    expect(readRow.find('[data-action="read"]').attributes('aria-label')).toBe('标为未读')
+    expect(readRow.find('[data-action="pin"]').attributes('title')).toBe('取消固定')
+
+    // l3 已归档
+    const archivedRow = rowOf(wrapper, 'l3')
+    expect(archivedRow.find('[data-action="archive"]').attributes('title')).toBe('取消归档')
+  })
+
+  it('标签与备注均缺失时不渲染元信息行', async () => {
+    mocks.list.mockResolvedValue([
+      makeLink({ id: 'l9', title: '无元信息', tags: [], note: '' })
+    ])
+    const wrapper = await mountPanel()
+    const row = rowOf(wrapper, 'l9')
+    expect(row.find('.link-meta').exists()).toBe(false)
   })
 
   it('常用网址区展示后端固定置顶条目，空清单时给出明确空态文案', async () => {

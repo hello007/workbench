@@ -95,7 +95,10 @@ test.describe('网页地址缓存：新增、检索、目录、打开与归档',
     await expect(row).toBeVisible()
     await expect(row.locator('.link-title')).toHaveText(LINK.title)
     await expect(row.locator('.link-url')).toHaveText(LINK.url)
-    await expect(row.locator('.link-path')).toHaveText(LINK.path)
+    // 卡片内不渲染目录路径，标签与备注按需展示
+    await expect(row.locator('.link-path')).toHaveCount(0)
+    await expect(row.locator('.link-tag')).toHaveCount(2)
+    await expect(row.locator('.link-note')).toHaveText(LINK.note)
 
     // 保存入参：Path 归一、标签去 # 前缀与去重、source=manual
     const addCalls = await getWailsCalls(page, 'AddWebLink')
@@ -225,8 +228,8 @@ test.describe('网页地址缓存：目录改键（PR4 桌面路径）', () => {
     await expect(dialog).toContainText('https://example.com/dup：与既有记录重复，已跳过')
     await expect(dialog.locator('[data-result="total"]')).toContainText('2 → 2')
     // 重拉列表：新路径生效；目录树由新 Path 集合重建出 docs 节点
-    await expect(page.locator('.web-link-panel [data-web-link-id="wl-e2e-0001"] .link-path')).toHaveText('docs/api')
     await expect(page.locator('.web-link-panel [data-folder-path="docs"]')).toHaveCount(1)
+    await expect(page.locator('.web-link-panel [data-folder-path="docs"]').locator('.folder-node-badge')).toHaveText('1')
   })
 
   test('移到自身子树本地拦截，不调用 MoveWebLinkFolder', async ({ page }) => {

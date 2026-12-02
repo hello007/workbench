@@ -136,25 +136,62 @@
           :data-web-link-id="link.id"
         >
           <div class="link-head">
-            <span class="link-title">{{ link.title || link.url }}</span>
+            <span class="link-title" :title="link.title || link.url">{{ link.title || link.url }}</span>
             <span v-if="link.read" class="link-flag">已读</span>
             <span v-if="link.archived" class="link-flag link-flag--archive">已归档</span>
             <span v-if="link.pinned" class="link-flag link-flag--pin">已固定</span>
             <span class="link-open-count">打开 {{ link.openCount || 0 }} 次</span>
           </div>
-          <div class="link-url">{{ link.url }}</div>
-          <div class="link-meta">
-            <span v-if="link.path" class="link-path">{{ link.path }}</span>
-            <span v-for="tag in link.tags || []" :key="tag" class="link-tag">{{ tag }}</span>
-            <span v-if="link.note" class="link-note">{{ link.note }}</span>
+          <div class="link-foot">
+            <span class="link-url" :title="link.url">{{ link.url }}</span>
+            <div class="link-actions">
+              <el-button link size="small" data-action="open" title="打开" aria-label="打开" @click="openLink(link)">
+                <el-icon :size="14"><TopRight /></el-icon>
+              </el-button>
+              <el-button link size="small" data-action="edit" title="编辑" aria-label="编辑" @click="startEdit(link)">
+                <el-icon :size="14"><EditPen /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="read"
+                :class="{ 'is-on': link.read }"
+                :title="link.read ? '标为未读' : '标为已读'"
+                :aria-label="link.read ? '标为未读' : '标为已读'"
+                @click="toggleFlag(link, 'read')"
+              >
+                <el-icon :size="14"><Check /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="archive"
+                :class="{ 'is-on': link.archived }"
+                :title="link.archived ? '取消归档' : '归档'"
+                :aria-label="link.archived ? '取消归档' : '归档'"
+                @click="toggleFlag(link, 'archived')"
+              >
+                <el-icon :size="14"><Box /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="pin"
+                :class="{ 'is-on': link.pinned }"
+                :title="link.pinned ? '取消固定' : '固定'"
+                :aria-label="link.pinned ? '取消固定' : '固定'"
+                @click="toggleFlag(link, 'pinned')"
+              >
+                <el-icon :size="14"><Star /></el-icon>
+              </el-button>
+              <el-button link size="small" class="link-delete-btn" data-action="delete" title="删除" aria-label="删除" @click="removeLink(link)">
+                <el-icon :size="14"><Delete /></el-icon>
+              </el-button>
+            </div>
           </div>
-          <div class="link-actions">
-            <el-button link size="small" data-action="open" @click="openLink(link)">打开</el-button>
-            <el-button link size="small" data-action="edit" @click="startEdit(link)">编辑</el-button>
-            <el-button link size="small" data-action="read" @click="toggleFlag(link, 'read')">{{ link.read ? '标为未读' : '标为已读' }}</el-button>
-            <el-button link size="small" data-action="archive" @click="toggleFlag(link, 'archived')">{{ link.archived ? '取消归档' : '归档' }}</el-button>
-            <el-button link size="small" data-action="pin" @click="toggleFlag(link, 'pinned')">{{ link.pinned ? '取消固定' : '固定' }}</el-button>
-            <el-button link size="small" class="link-delete-btn" data-action="delete" @click="removeLink(link)">删除</el-button>
+          <div v-if="(link.tags && link.tags.length) || link.note" class="link-meta">
+            <span v-for="tag in link.tags || []" :key="tag" class="link-tag" :title="tag">{{ tag }}</span>
+            <span v-if="link.note" class="link-note" :title="link.note">{{ link.note }}</span>
           </div>
         </div>
       </div>
@@ -328,7 +365,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Link, Plus, Upload } from '@element-plus/icons-vue'
+import { Link, Plus, Upload, TopRight, EditPen, Check, Box, Star, Delete } from '@element-plus/icons-vue'
 // 裁决 2：直接 import wailsjs/go/main/App（照 PromptLibraryPanel.vue:166 先例），
 // transport/index.js 只做浏览器通道代理安装，并非业务封装层。
 import {
@@ -894,7 +931,7 @@ const importJson = async () => {
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-md);
-  padding-block: var(--spacing-md);
+  padding-block: var(--spacing-sm);
   padding-inline: var(--spacing-md);
   border-bottom: 1px solid var(--border-color);
   background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
@@ -1149,8 +1186,8 @@ const importJson = async () => {
 }
 
 .link-item {
-  padding: var(--spacing-md);
-  margin-bottom: var(--spacing-sm);
+  padding: 8px 12px;
+  margin-bottom: 6px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -1167,13 +1204,19 @@ const importJson = async () => {
   align-items: center;
   gap: var(--spacing-xs);
   min-width: 0;
+  line-height: 20px;
 }
 
 .link-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   color: var(--text-primary);
-  word-break: break-word;
 }
 
 .link-flag {
@@ -1181,6 +1224,7 @@ const importJson = async () => {
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   font-size: 11px;
+  line-height: 16px;
   color: var(--success-color);
   background: var(--bg-tertiary);
 }
@@ -1197,59 +1241,81 @@ const importJson = async () => {
   margin-left: auto;
   flex-shrink: 0;
   font-size: 12px;
+  line-height: 18px;
   color: var(--text-tertiary);
 }
 
+.link-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  margin-top: 2px;
+}
+
 .link-url {
-  margin-top: var(--spacing-xs);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
+  line-height: 18px;
   color: var(--primary-color);
-  word-break: break-all;
 }
 
 .link-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-xs);
-  margin-top: var(--spacing-xs);
+  min-width: 0;
+  margin-top: 2px;
+  overflow: hidden;
   font-size: 12px;
+  line-height: 18px;
   color: var(--text-tertiary);
-}
-
-.link-path {
-  padding: 1px 6px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
+  white-space: nowrap;
 }
 
 .link-tag {
-  padding: 1px 6px;
+  flex-shrink: 0;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
 }
 
 .link-note {
-  width: 100%;
-  white-space: pre-wrap;
-  word-break: break-word;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-secondary);
 }
 
 .link-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  margin-top: var(--spacing-sm);
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .link-actions .el-button {
-  padding: 0;
-  height: auto;
+  padding: 0 5px;
+  height: 24px;
   color: var(--text-tertiary);
 }
 
+/* EP 全局 `.el-button + .el-button { margin-left: 12px }` 会与 gap 叠加，
+   吃掉紧凑布局的横向空间，这里显式清零。 */
+.link-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
 .link-actions .el-button:hover {
+  color: var(--primary-color);
+}
+
+.link-actions .el-button.is-on {
   color: var(--primary-color);
 }
 
