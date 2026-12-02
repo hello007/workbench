@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-5.md`
-- **Total Sessions**: 271
-- **Last Active**: 2026-11-29
+- **Total Sessions**: 272
+- **Last Active**: 2026-12-02
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-5.md` | ~1471 | Active |
+| `journal-5.md` | ~1506 | Active |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
 | `journal-2.md` | ~1959 | Archived |
@@ -33,6 +33,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 272 | 2026-12-02 | 网页地址缓存：目录多层级手动创建与弹窗光标自动聚焦 | `e0e76923`, `34bd674c`, `3b4e790d` | `master` |
 | 271 | 2026-11-29 | Session 271: 个人数据侧边栏改造——提示词与网页地址缓存双签页 | `76854848`, `afc81e49`, `75e38b2f`, `03ae3092`, `7a7e7e27` | `master` |
 | 270 | 2026-11-28 | 临时待办标签栏默认只统计未完成待办 | `ddc86285`, `7933df2a` | `master` |
 | 269 | 2026-11-28 | AI 补答续段交互优化：审核、修复与复核收尾 | `c8e87524`, `ceb6ecec`, `7c99255a` | `master` |

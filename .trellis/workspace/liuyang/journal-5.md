@@ -1469,3 +1469,38 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 272: 网页地址缓存：目录多层级手动创建与弹窗光标自动聚焦
+
+**Date**: 2026-12-02
+**Task**: 网页地址缓存：目录多层级手动创建与弹窗光标自动聚焦
+**Branch**: `master`
+
+### Summary
+
+显式目录 folders 后端持久化（schemaVersion 保持 1）、多级新建/删除与改键同步、el-autocomplete 可选可输、5 弹窗 @opened 聚焦；独立代码审核 10 项全修并复核，全量门禁串行全绿（npm test 3182 用例、E2E 181 passed）
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e0e76923` | (see git log) |
+| `34bd674c` | (see git log) |
+| `3b4e790d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
