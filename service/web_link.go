@@ -34,10 +34,14 @@ const (
 // webLinkFile data/web_links.json 与导入导出文本共用的顶层结构。
 // ExportedAt 仅导出文本写入（omitempty）；落盘文件不带该字段。
 // 顶层用对象而非裸数组：加 schemaVersion 等元字段不必再做结构迁移。
+// Folders 是显式创建的虚拟目录清单（可选字段）：schemaVersion 保持 1，旧 0/1
+// 文件与旧导出文本缺该字段时按空清单加载，新版导出文本带上后被旧版应用导入时
+// 未知字段被 json.Unmarshal 静默忽略，三条兼容链均成立（D6）。
 type webLinkFile struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	ExportedAt    int64           `json:"exportedAt,omitempty"`
 	Links         []model.WebLink `json:"links"`
+	Folders       []string        `json:"folders,omitempty"`
 }
 
 // WebLinkService 网页地址缓存服务（侧边栏「个人数据」→「网页地址缓存」签页）。
@@ -46,15 +50,17 @@ type webLinkFile struct {
 // 条目数量由用户手工维护（通常几十条），整体重写成本可忽略。
 //
 // 全部写路径都先构造全量新列表，经 commitLocked 一次性落盘；落盘失败回滚
-// 内存态，不出现「界面显示已改、磁盘仍是旧值」的半态。
+// 内存态，不出现「界面显示已改、磁盘仍是旧值」的半态。目录清单与网址列表
+// 进同一次 webLinkFile 序列化，失败两者一起回滚（D3/D4）。
 //
 // 注入点（测试用）：now 时钟。
 type WebLinkService struct {
 	configPath string
 
-	mu     sync.Mutex
-	links  []model.WebLink
-	loaded bool
+	mu      sync.Mutex
+	links   []model.WebLink
+	folders []string
+	loaded  bool
 
 	now func() time.Time
 }
@@ -117,7 +123,7 @@ func (s *WebLinkService) Add(draft model.WebLinkDraft) (model.WebLink, error) {
 	next := make([]model.WebLink, 0, len(s.links)+1)
 	next = append(next, s.links...)
 	next = append(next, link)
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.folders); err != nil {
 		return model.WebLink{}, fmt.Errorf("保存网址失败: %w", err)
 	}
 	return link, nil
@@ -164,7 +170,7 @@ func (s *WebLinkService) Update(id string, draft model.WebLinkDraft) (model.WebL
 	next := make([]model.WebLink, len(s.links))
 	copy(next, s.links)
 	next[idx] = link
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.folders); err != nil {
 		return model.WebLink{}, fmt.Errorf("保存网址失败: %w", err)
 	}
 	return link, nil
@@ -187,7 +193,7 @@ func (s *WebLinkService) Delete(id string) error {
 	next := make([]model.WebLink, 0, len(s.links)-1)
 	next = append(next, s.links[:idx]...)
 	next = append(next, s.links[idx+1:]...)
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.folders); err != nil {
 		return fmt.Errorf("保存网址失败: %w", err)
 	}
 	return nil
@@ -215,7 +221,7 @@ func (s *WebLinkService) RecordOpen(id string) (model.WebLink, error) {
 	next := make([]model.WebLink, len(s.links))
 	copy(next, s.links)
 	next[idx] = link
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.folders); err != nil {
 		return model.WebLink{}, fmt.Errorf("保存网址失败: %w", err)
 	}
 	return link, nil
@@ -280,7 +286,7 @@ func (s *WebLinkService) AddFromText(text string) (model.WebLinkImportResult, er
 	merged, skipped := mergeWebLinks(s.links, incoming)
 	added := len(merged) - len(s.links)
 	if added > 0 {
-		if err := s.commitLocked(merged); err != nil {
+		if err := s.commitLocked(merged, s.folders); err != nil {
 			return model.WebLinkImportResult{}, fmt.Errorf("保存网址失败: %w", err)
 		}
 	}
@@ -292,6 +298,11 @@ func (s *WebLinkService) AddFromText(text string) (model.WebLinkImportResult, er
 // 旧前缀下的全部后代 Path 按「恰等或 prefix/」边界一次性改写；新前缀为空串
 // 表示移到虚拟根。禁止移入自身子树；目标侧已存在同 URL 记录时保留目标侧、
 // 跳过源侧并计入明细（与导入共用 mergeWebLinks 去重单点）。
+// 显式目录清单中命中旧前缀的条目（含子树）同步改写，与网址列表一次原子落盘，
+// 不改清单会在重命名后留下幽灵旧空目录（D3）。纯显式空目录（旧前缀下零网址、
+// 但清单中有命中项）同样允许改键：只同步清单，Moved=0、Skipped 为空，仍无条件
+// 原子落盘（D8 第 1 项）。归一后的前后缀由 rewriteWebLinkPath 一次算出并返回，
+// 网址改写与清单改写共用同一对前缀，禁两处各自归一（审核修复第 9 项）。
 func (s *WebLinkService) RewriteFolder(oldPrefix, newPrefix string) (model.WebLinkFolderMoveResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,18 +311,105 @@ func (s *WebLinkService) RewriteFolder(oldPrefix, newPrefix string) (model.WebLi
 		return model.WebLinkFolderMoveResult{}, fmt.Errorf("加载网址失败: %w", err)
 	}
 
-	next, moved, skipped, err := rewriteWebLinkPath(s.links, oldPrefix, newPrefix)
+	result, err := rewriteWebLinkPath(s.links, s.folders, oldPrefix, newPrefix)
 	if err != nil {
 		return model.WebLinkFolderMoveResult{}, err
 	}
-	// 无条件落盘：rewriteWebLinkPath 在源侧零命中时已提前返回错误，走到此处
-	// 必有新列表。源侧条目全部因归一化 URL 重复被跳过时 moved=0，但 next 已
-	// 删除这些重复项，仍须原子落盘——否则界面返回「已跳过」而记录总数不变，
-	// 内存与磁盘分叉（PRD 3.3 / 第 13 节裁决 5 / 验收 13）。
-	if err := s.commitLocked(next); err != nil {
+	nextFolders := rewriteWebLinkFolderPaths(s.folders, result.oldPath, result.newPath)
+	// 无条件落盘：rewriteWebLinkPath 在网址与清单皆零命中时已提前返回错误，走到
+	// 此处必有新列表。源侧条目全部因归一化 URL 重复被跳过，或纯空目录只改清单时
+	// moved=0，但 next 已删除重复项 / 清单已改写，仍须原子落盘——否则界面返回
+	// 「已跳过」而记录总数或目录清单不变，内存与磁盘分叉（PRD 3.3 / 第 13 节
+	// 裁决 5 / 验收 13 / D8）。
+	if err := s.commitLocked(result.links, nextFolders); err != nil {
 		return model.WebLinkFolderMoveResult{}, fmt.Errorf("保存网址失败: %w", err)
 	}
-	return model.WebLinkFolderMoveResult{Moved: moved, Skipped: skipped}, nil
+	return model.WebLinkFolderMoveResult{Moved: result.moved, Skipped: result.skipped}, nil
+}
+
+// Folders 返回显式创建的目录清单副本（虚拟根 "" 不在清单内）。空目录刷新 /
+// 重启后仍可见由本清单承载；网址 Path 派生的目录不进清单（D1/D4）。
+func (s *WebLinkService) Folders() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.loadLocked(); err != nil {
+		return nil, fmt.Errorf("加载网址失败: %w", err)
+	}
+	out := make([]string, len(s.folders))
+	copy(out, s.folders)
+	return out, nil
+}
+
+// CreateFolder 显式创建目录（支持 '/' 多级路径，中间层级由前端目录树自然派生）。
+// 路径归一复用 normalizeWebLinkPath；虚拟根与非法路径拒绝，与既有清单项按
+// EqualFold 全等判定重复时返回 E_WEB_LINK_FOLDER_EXISTS。返回更新后的完整清单。
+func (s *WebLinkService) CreateFolder(path string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.loadLocked(); err != nil {
+		return nil, fmt.Errorf("加载网址失败: %w", err)
+	}
+	p, err := normalizeWebLinkPath(path)
+	if err != nil {
+		return nil, err
+	}
+	if p == "" {
+		return nil, model.NewAppError(model.ErrCodeWebLinkPathInvalid, "目录路径不能为空，请填写目录名")
+	}
+	if webLinkFolderExists(s.folders, p) {
+		return nil, model.NewAppError(model.ErrCodeWebLinkFolderExists, "该目录已存在："+p)
+	}
+	next := mergeWebLinkFolders(s.folders, []string{p})
+	if err := s.commitLocked(s.links, next); err != nil {
+		return nil, fmt.Errorf("保存网址失败: %w", err)
+	}
+	return append([]string{}, next...), nil
+}
+
+// DeleteFolder 删除显式创建的空目录：不在清单内返回 E_WEB_LINK_NOT_FOUND；
+// 该目录或任意子目录下仍有网址时返回 E_WEB_LINK_FOLDER_NOT_EMPTY（前端另有
+// 即时守卫，此处为后端二次校验，不降级），且守卫不成立时**不删任何网址**。
+// 删除目标清单项时一并移除清单中位于该目录或其任意子目录下的全部显式项
+// （webLinkPathPrefixMatch 段边界，D8 第 2 项级联删除）：否则剩余子目录会经
+// buildTree 重新派生父层级，删除看似无效。返回更新后的完整清单。
+func (s *WebLinkService) DeleteFolder(path string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.loadLocked(); err != nil {
+		return nil, fmt.Errorf("加载网址失败: %w", err)
+	}
+	p, err := normalizeWebLinkPath(path)
+	if err != nil {
+		return nil, err
+	}
+	if p == "" {
+		return nil, model.NewAppError(model.ErrCodeWebLinkPathInvalid, "虚拟根目录不可删除")
+	}
+	if !webLinkFolderExists(s.folders, p) {
+		return nil, model.NewAppError(model.ErrCodeWebLinkNotFound, "该目录不是手动创建的目录，无法删除")
+	}
+	for _, link := range s.links {
+		if _, ok := webLinkPathPrefixMatch(link.Path, p); ok {
+			return nil, model.NewAppError(model.ErrCodeWebLinkFolderNotEmpty,
+				"该目录或其子目录下仍有网址，请先移走或删除网址再删除目录")
+		}
+	}
+	// 级联移除目标项与全部显式子目录项；恰等或 prefix/ 段边界判定，'dev' 不误删
+	// 'devil/docs'。网址列表保持原样传入 commitLocked，守卫已保证无网址落入。
+	next := make([]string, 0, len(s.folders))
+	for _, folder := range s.folders {
+		if _, ok := webLinkPathPrefixMatch(folder, p); ok {
+			continue
+		}
+		next = append(next, folder)
+	}
+	if err := s.commitLocked(s.links, next); err != nil {
+		return nil, fmt.Errorf("保存网址失败: %w", err)
+	}
+	return append([]string{}, next...), nil
 }
 
 // Favorites 常用网址：固定项全部置顶，不足 WebLinkFavoriteLimit 条时按
@@ -328,7 +426,7 @@ func (s *WebLinkService) Favorites() ([]model.WebLink, error) {
 	return favoriteWebLinks(s.links, WebLinkFavoriteLimit), nil
 }
 
-// ExportJSON 导出全量字段为 JSON 文本（{schemaVersion, exportedAt, links}）。
+// ExportJSON 导出全量字段为 JSON 文本（{schemaVersion, exportedAt, links, folders}）。
 // 纯文本出，不弹文件对话框、不感知桌面 / 浏览器通道。
 func (s *WebLinkService) ExportJSON() (string, error) {
 	s.mu.Lock()
@@ -342,10 +440,13 @@ func (s *WebLinkService) ExportJSON() (string, error) {
 	if links == nil {
 		links = []model.WebLink{}
 	}
+	folders := make([]string, len(s.folders))
+	copy(folders, s.folders)
 	raw, err := json.MarshalIndent(webLinkFile{
 		SchemaVersion: webLinkSchemaVersion,
 		ExportedAt:    s.now().UnixMilli(),
 		Links:         links,
+		Folders:       folders,
 	}, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("导出网址失败: %w", err)
@@ -353,13 +454,14 @@ func (s *WebLinkService) ExportJSON() (string, error) {
 	return string(raw), nil
 }
 
-// ImportJSON 导入 JSON 文本（{schemaVersion, exportedAt, links}）。
+// ImportJSON 导入 JSON 文本（{schemaVersion, exportedAt, links, folders}）。
 //
 // 整批校验：JSON 合法性、字段类型（json.Unmarshal 严格解析）、schemaVersion
-// 兼容、每条 URL 的 http(s) allowlist 与归一化、路径归一、标签归一；任一条
-// 非法即整批拒绝且不落盘。校验通过后按归一化 URL 去重（重复跳过并计明细），
-// 其余追加，一次性原子落盘、失败无半态。不做整批覆盖 / 整批替换；导出文件
-// 再次导入全部命中重复，等价于空操作。
+// 兼容、每条 URL 的 http(s) allowlist 与归一化、路径归一、标签归一、显式目录
+// 清单逐项归一；任一条非法即整批拒绝且不落盘。校验通过后按归一化 URL 去重
+// （重复跳过并计明细），目录清单按 EqualFold 合并去重，与 links 同一次原子
+// 落盘、失败无半态。目录清单只从备份文件的 folders 字段还原，不从 links[].Path
+// 推导生成（D4）；导出文件再次导入在网址维度等价于空操作。
 func (s *WebLinkService) ImportJSON(text string) (model.WebLinkImportResult, error) {
 	var file webLinkFile
 	if err := json.Unmarshal([]byte(text), &file); err != nil {
@@ -375,6 +477,22 @@ func (s *WebLinkService) ImportJSON(text string) (model.WebLinkImportResult, err
 
 	if err := s.loadLocked(); err != nil {
 		return model.WebLinkImportResult{}, fmt.Errorf("加载网址失败: %w", err)
+	}
+
+	// 目录清单与 links 同批校验：任一项非法或为空（虚拟根不得作为显式目录）
+	// 整批拒绝，不落盘。旧 0/1 导出文本没有 folders 字段，循环零次即通过。
+	incomingFolders := make([]string, 0, len(file.Folders))
+	for i, raw := range file.Folders {
+		p, err := normalizeWebLinkPath(raw)
+		if err != nil {
+			return model.WebLinkImportResult{}, model.WrapAppError(model.ErrCodeWebLinkImportInvalid,
+				fmt.Sprintf("导入第 %d 个目录路径非法：%s", i+1, webLinkErrMessage(err)), err)
+		}
+		if p == "" {
+			return model.WebLinkImportResult{}, model.NewAppError(model.ErrCodeWebLinkImportInvalid,
+				fmt.Sprintf("导入第 %d 个目录路径为空，虚拟根不能作为显式目录", i+1))
+		}
+		incomingFolders = append(incomingFolders, p)
 	}
 
 	now := s.now().UnixMilli()
@@ -426,8 +544,10 @@ func (s *WebLinkService) ImportJSON(text string) (model.WebLinkImportResult, err
 
 	merged, skipped := mergeWebLinks(s.links, incoming)
 	added := len(merged) - len(s.links)
-	if added > 0 {
-		if err := s.commitLocked(merged); err != nil {
+	nextFolders := mergeWebLinkFolders(s.folders, incomingFolders)
+	// 网址或目录清单任一有变化才落盘；两者经同一次 commitLocked 写入，失败一起回滚。
+	if added > 0 || len(nextFolders) != len(s.folders) {
+		if err := s.commitLocked(merged, nextFolders); err != nil {
 			return model.WebLinkImportResult{}, model.WrapAppError(model.ErrCodeWebLinkImportInvalid, "导入网址落盘失败", err)
 		}
 	}
@@ -436,7 +556,8 @@ func (s *WebLinkService) ImportJSON(text string) (model.WebLinkImportResult, err
 
 // loadLocked 惰性加载（调用方须持 s.mu）。文件缺失视为空列表；解析失败走
 // util.BackupCorruptFile 留底后降级空列表，不阻塞面板打开；未知 schemaVersion
-// 同样降级空列表，避免按新结构误读未来版本文件。
+// 同样降级空列表，避免按新结构误读未来版本文件。目录清单加载期逐项归一、
+// 剔除非法/空/重复项并记 Warn，与网址脏条目清洗同口径。
 func (s *WebLinkService) loadLocked() error {
 	if s.loaded {
 		return nil
@@ -446,6 +567,7 @@ func (s *WebLinkService) loadLocked() error {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			s.links = []model.WebLink{}
+			s.folders = []string{}
 			s.loaded = true
 			return nil
 		}
@@ -458,6 +580,7 @@ func (s *WebLinkService) loadLocked() error {
 		Logger().Warn("web link file corrupt, fallback to empty list",
 			"path", s.configPath, "err", uerr)
 		s.links = []model.WebLink{}
+		s.folders = []string{}
 		s.loaded = true
 		return nil
 	}
@@ -468,6 +591,7 @@ func (s *WebLinkService) loadLocked() error {
 		Logger().Warn("web link file schema version unsupported, fallback to empty list",
 			"path", s.configPath, "version", file.SchemaVersion)
 		s.links = []model.WebLink{}
+		s.folders = []string{}
 		s.loaded = true
 		return nil
 	}
@@ -504,27 +628,49 @@ func (s *WebLinkService) loadLocked() error {
 		}
 		links = append(links, link)
 	}
+	folders := make([]string, 0, len(file.Folders))
+	for i, rawFolder := range file.Folders {
+		p, err := normalizeWebLinkPath(rawFolder)
+		if err != nil {
+			Logger().Warn("web link folder skipped", "index", i, "path", rawFolder, "reason", webLinkErrMessage(err))
+			continue
+		}
+		if p == "" {
+			Logger().Warn("web link folder skipped", "index", i, "reason", "virtual root not a folder")
+			continue
+		}
+		if webLinkFolderExists(folders, p) {
+			Logger().Warn("web link folder skipped", "index", i, "path", rawFolder, "reason", "duplicate")
+			continue
+		}
+		folders = append(folders, p)
+	}
 	s.links = links
+	s.folders = folders
 	s.loaded = true
 	return nil
 }
 
 // saveLocked 整体原子落盘（调用方须持 s.mu），统一走 util.SaveJSON。
+// 网址列表与目录清单进同一次 webLinkFile 序列化，禁拆成两次写（D3）。
 func (s *WebLinkService) saveLocked() error {
-	file := webLinkFile{SchemaVersion: webLinkSchemaVersion, Links: s.links}
+	file := webLinkFile{SchemaVersion: webLinkSchemaVersion, Links: s.links, Folders: s.folders}
 	if file.Links == nil {
 		file.Links = []model.WebLink{}
+	}
+	if file.Folders == nil {
+		file.Folders = []string{}
 	}
 	return util.SaveJSON(s.configPath, file)
 }
 
-// commitLocked 一次性替换内存态并落盘，失败回滚（调用方须持 s.mu）。
-// 所有写路径共用本单点：落盘失败时 s.links 回到调用前的值，无半态。
-func (s *WebLinkService) commitLocked(next []model.WebLink) error {
-	prev := s.links
-	s.links = next
+// commitLocked 一次性替换内存态并落盘，失败两者一起回滚（调用方须持 s.mu）。
+// 所有写路径共用本单点：落盘失败时 s.links 与 s.folders 都回到调用前的值，无半态。
+func (s *WebLinkService) commitLocked(next []model.WebLink, nextFolders []string) error {
+	prevLinks, prevFolders := s.links, s.folders
+	s.links, s.folders = next, nextFolders
 	if err := s.saveLocked(); err != nil {
-		s.links = prev
+		s.links, s.folders = prevLinks, prevFolders
 		return err
 	}
 	return nil
@@ -738,6 +884,57 @@ func webLinkPathPrefixMatch(rel, prefix string) (suffix string, ok bool) {
 	return "", false
 }
 
+// webLinkFolderExists 显式目录清单的重复判定单点：EqualFold 全等（大小写不敏感），
+// 不是前缀匹配。创建目录、加载期清洗、导入合并、改键后去重共用本函数，禁另造
+// 一套比较逻辑。
+func webLinkFolderExists(folders []string, path string) bool {
+	for _, folder := range folders {
+		if strings.EqualFold(folder, path) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeWebLinkFolders 显式目录清单合并单点：既有项全部保留，新入项按
+// webLinkFolderExists 去重后追加；虚拟根空串不入清单。返回新切片，不改入参。
+func mergeWebLinkFolders(existing, incoming []string) []string {
+	out := make([]string, 0, len(existing)+len(incoming))
+	out = append(out, existing...)
+	for _, folder := range incoming {
+		if folder == "" || webLinkFolderExists(out, folder) {
+			continue
+		}
+		out = append(out, folder)
+	}
+	return out
+}
+
+// rewriteWebLinkFolderPaths 目录改键时同步改写显式清单单点：命中旧前缀（含
+// 子树）的条目按与 rewriteWebLinkPath 相同的「恰等或 prefix/」边界改写，
+// 新前缀为空表示移到根；改写后去重，目录本身移到根时退化为空串不入清单。
+func rewriteWebLinkFolderPaths(folders []string, oldPrefix, newPrefix string) []string {
+	out := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		suffix, ok := webLinkPathPrefixMatch(folder, oldPrefix)
+		if ok {
+			if newPrefix == "" {
+				folder = strings.TrimPrefix(suffix, "/")
+			} else {
+				folder = newPrefix + suffix
+			}
+			if folder == "" {
+				continue // 目录本身移到虚拟根：不再作为显式目录存在
+			}
+		}
+		if webLinkFolderExists(out, folder) {
+			continue
+		}
+		out = append(out, folder)
+	}
+	return out
+}
+
 // webLinkURLKeys 按归一化 URL 收集键集合（去重判定单点）。
 //
 // mergeWebLinks（文件导入 / 剪贴板批量 / 目录合并）与 webLinkURLConflict
@@ -800,30 +997,54 @@ func mergeWebLinks(existing, incoming []model.WebLink) ([]model.WebLink, []strin
 	return merged, skipped
 }
 
+// webLinkFolderRewrite 目录前缀改键单点的一次结果：改写后的网址列表、归一后的
+// 前后缀（供显式清单同步改写复用，禁二次归一）与可理解的跳过明细。
+type webLinkFolderRewrite struct {
+	links   []model.WebLink
+	oldPath string
+	newPath string
+	moved   int
+	skipped []string
+}
+
 // rewriteWebLinkPath 目录前缀改键单点：按「恰等或 prefix/」边界把旧前缀下
 // 全部后代 Path 改写为新前缀，目标侧（不在旧前缀下的记录）与改写后的源侧
 // 经 mergeWebLinks 合并去重（保留目标侧、跳过源侧并给明细）。
 //
-// 禁止移入自身子树、禁止操作虚拟根 oldPrefix=”、旧前缀零命中直接拒绝；
-// newPrefix=” 表示移到根（剥去后缀前导 '/'）。一次性构造全量新列表返回，
-// 由调用方原子落盘，失败无半态。
-func rewriteWebLinkPath(links []model.WebLink, oldPrefix, newPrefix string) ([]model.WebLink, int, []string, error) {
-	invalid := func(msg string) ([]model.WebLink, int, []string, error) {
-		return nil, 0, nil, model.NewAppError(model.ErrCodeWebLinkFolderMoveInvalid, msg)
+// 禁止移入自身子树、禁止操作虚拟根 oldPrefix=”；
+// 「网址与显式清单皆零命中」才返回 E_WEB_LINK_FOLDER_MOVE_INVALID（D8 第 1 项）：
+// 旧前缀下有网址，或 folders 清单中有命中旧前缀（含子树，段边界判定）的条目，
+// 都允许改键；纯空目录改键时 source 为空，Moved=0、Skipped 为空，调用方仍须
+// 无条件原子落盘。newPrefix=” 表示移到根（剥去后缀前导 '/'）。
+// 归一后的 oldPath/newPath 随结果返回，供 rewriteWebLinkFolderPaths 与网址改写
+// 共用同一对前缀，避免 RewriteFolder 再次归一（审核修复第 9 项）。
+// 一次性构造全量新列表返回，由调用方原子落盘，失败无半态。
+func rewriteWebLinkPath(links []model.WebLink, folders []string, oldPrefix, newPrefix string) (webLinkFolderRewrite, error) {
+	invalid := func(msg string) (webLinkFolderRewrite, error) {
+		return webLinkFolderRewrite{}, model.NewAppError(model.ErrCodeWebLinkFolderMoveInvalid, msg)
 	}
 	oldPath, err := normalizeWebLinkPath(oldPrefix)
 	if err != nil {
-		return nil, 0, nil, err
+		return webLinkFolderRewrite{}, err
 	}
 	newPath, err := normalizeWebLinkPath(newPrefix)
 	if err != nil {
-		return nil, 0, nil, err
+		return webLinkFolderRewrite{}, err
 	}
 	if oldPath == "" {
 		return invalid("虚拟根目录不可重命名或移动")
 	}
 	if _, inside := webLinkPathPrefixMatch(newPath, oldPath); inside {
 		return invalid("目录不能移入自身子树")
+	}
+	// 显式清单命中旧前缀（恰等或 prefix/ 段边界）也算「有内容可改」：纯空目录
+	// 改键只同步清单，仍须走到调用方的一次原子落盘（D8 第 1 项）。
+	folderHit := false
+	for _, folder := range folders {
+		if _, ok := webLinkPathPrefixMatch(folder, oldPath); ok {
+			folderHit = true
+			break
+		}
 	}
 
 	target := make([]model.WebLink, 0, len(links))
@@ -842,13 +1063,19 @@ func rewriteWebLinkPath(links []model.WebLink, oldPrefix, newPrefix string) ([]m
 		}
 		source = append(source, relocated)
 	}
-	if len(source) == 0 {
-		return invalid("旧目录下没有网址，无需改键")
+	if len(source) == 0 && !folderHit {
+		return invalid("旧目录下没有网址或显式目录，无需改键")
 	}
 
 	merged, skipped := mergeWebLinks(target, source)
 	moved := len(merged) - len(target)
-	return merged, moved, skipped, nil
+	return webLinkFolderRewrite{
+		links:   merged,
+		oldPath: oldPath,
+		newPath: newPath,
+		moved:   moved,
+		skipped: skipped,
+	}, nil
 }
 
 // favoriteWebLinks 常用网址口径单点：固定项（含已归档）全部置顶，不足 limit

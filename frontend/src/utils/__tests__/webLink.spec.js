@@ -3,8 +3,10 @@ import { BrowserOpenURL } from '../../../wailsjs/runtime/runtime'
 import {
   openWebLink,
   buildWebLinkFolderTree,
+  collectWebLinkFolderPaths,
   buildWebLinkFolderCountMap,
   webLinkPathBoundaryMatch,
+  webLinkPathEqualFold,
   filterWebLinks,
   normalizeWebLinkPathInput,
   parseWebLinkTags
@@ -115,6 +117,26 @@ describe('buildWebLinkFolderCountMap', () => {
   })
 })
 
+describe('webLinkPathEqualFold（删除守卫路径相等单点）', () => {
+  it('大小写不敏感全等，与后端 strings.EqualFold 同口径', () => {
+    expect(webLinkPathEqualFold('工作/DEV', '工作/dev')).toBe(true)
+    expect(webLinkPathEqualFold('工作/dev', '工作/dev')).toBe(true)
+    expect(webLinkPathEqualFold('', '')).toBe(true)
+  })
+
+  it('相邻前缀与子目录不得误判为全等', () => {
+    expect(webLinkPathEqualFold('dev', 'devil/docs')).toBe(false)
+    expect(webLinkPathEqualFold('工作', '工作/项目')).toBe(false)
+    expect(webLinkPathEqualFold('工作/项目', '工作/项目/文档')).toBe(false)
+  })
+
+  it('非字符串脏数据不抛异常且按空串归一', () => {
+    expect(webLinkPathEqualFold(null, undefined)).toBe(true)
+    expect(webLinkPathEqualFold('dev', null)).toBe(false)
+    expect(webLinkPathEqualFold(123, 123)).toBe(true)
+  })
+})
+
 describe('webLinkPathBoundaryMatch（PRD 第 16 节裁决 3）', () => {
   it('大小写不敏感：工作/DEV 与 工作/dev 视为同目录', () => {
     expect(webLinkPathBoundaryMatch('工作/DEV', '工作/dev')).toBe(true)
@@ -206,5 +228,66 @@ describe('parseWebLinkTags', () => {
     expect(parseWebLinkTags('#文档, 后端，文档, ,')).toEqual(['文档', '后端'])
     expect(parseWebLinkTags('')).toEqual([])
     expect(parseWebLinkTags(null)).toEqual([])
+  })
+})
+
+// 显式目录清单（D1/D4/D7）：空目录可见、两种来源合并、候选路径同源
+describe('buildWebLinkFolderTree 显式目录清单', () => {
+  it('不传 folders 时与旧调用形态等价（向后兼容）', () => {
+    expect(buildWebLinkFolderTree(links)).toEqual(buildWebLinkFolderTree(links, []))
+    expect(buildWebLinkFolderTree(null, undefined)).toEqual([])
+  })
+
+  it('显式空目录可见：/ 分段与中文路径派生完整三级层级', () => {
+    expect(buildWebLinkFolderTree([], ['工作/项目/文档'])).toEqual([
+      {
+        path: '工作', name: '工作', children: [
+          {
+            path: '工作/项目', name: '项目', children: [
+              { path: '工作/项目/文档', name: '文档', children: [] }
+            ]
+          }
+        ]
+      }
+    ])
+  })
+
+  it('显式清单与网址 Path 求并集、同父层级合并且重复路径不产生双节点', () => {
+    const rows = [{ path: 'dev/api' }, { path: 'dev' }]
+    expect(buildWebLinkFolderTree(rows, ['dev/docs', 'dev/api'])).toEqual([
+      {
+        path: 'dev', name: 'dev', children: [
+          { path: 'dev/api', name: 'api', children: [] },
+          { path: 'dev/docs', name: 'docs', children: [] }
+        ]
+      }
+    ])
+  })
+
+  it('folders 非数组时按空清单降级，且不改入参', () => {
+    const rows = [{ path: 'dev/api' }]
+    expect(buildWebLinkFolderTree(rows, null)).toEqual(buildWebLinkFolderTree(rows))
+    expect(rows).toEqual([{ path: 'dev/api' }])
+  })
+
+  it('计数徽标仍只数网址：显式空目录不计入任何计数', () => {
+    const map = buildWebLinkFolderCountMap(links)
+    expect(map['工作/项目/文档']).toBeUndefined()
+    expect(map['']).toBe(4)
+  })
+})
+
+describe('collectWebLinkFolderPaths', () => {
+  it('深度优先收集全部路径（含中间层级），不含虚拟根空串', () => {
+    const nodes = buildWebLinkFolderTree([], ['工作/项目/文档', '工作/项目/接口'])
+    // 同级顺序沿用 buildTree 的 name 字典序（'接' 码位小于 '文'）
+    expect(collectWebLinkFolderPaths(nodes)).toEqual([
+      '工作', '工作/项目', '工作/项目/接口', '工作/项目/文档'
+    ])
+  })
+
+  it('空树返回空数组，候选列表天然不含虚拟根', () => {
+    expect(collectWebLinkFolderPaths([])).toEqual([])
+    expect(collectWebLinkFolderPaths(null)).toEqual([])
   })
 })

@@ -59,3 +59,21 @@ func (a *App) ExportWebLinksJSON() (string, error) {
 func (a *App) ImportWebLinksJSON(text string) (model.WebLinkImportResult, error) {
 	return a.webLinkSvc.ImportJSON(text)
 }
+
+// ListWebLinkFolders 列出显式创建的目录清单（虚拟根不在清单内）。
+// 与网址列表共用同一数据面，桌面与浏览器通道全量开放（决策 12）。
+func (a *App) ListWebLinkFolders() ([]string, error) {
+	return a.webLinkSvc.Folders()
+}
+
+// CreateWebLinkFolder 显式创建目录，支持 '/' 多级路径；返回更新后的完整清单。
+// 路径参数沿用普通 string（不引入具名 string 类型，规避 models.ts 别名陷阱）。
+func (a *App) CreateWebLinkFolder(path string) ([]string, error) {
+	return a.webLinkSvc.CreateFolder(path)
+}
+
+// DeleteWebLinkFolder 删除显式创建的空目录；返回更新后的完整清单。
+// 非清单目录或目录树下仍有网址由 service 二次拒绝，前端另有即时守卫。
+func (a *App) DeleteWebLinkFolder(path string) ([]string, error) {
+	return a.webLinkSvc.DeleteFolder(path)
+}

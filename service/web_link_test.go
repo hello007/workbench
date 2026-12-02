@@ -478,15 +478,18 @@ func TestWebLinkRewriteFolderBoundaryAndMerge(t *testing.T) {
 	}
 
 	t.Run("恰等或 prefix 边界，不误命中 ab/x", func(t *testing.T) {
-		next, moved, skipped, err := rewriteWebLinkPath(links, "a", "b")
+		result, err := rewriteWebLinkPath(links, nil, "a", "b")
 		if err != nil {
 			t.Fatalf("rewriteWebLinkPath() error = %v", err)
 		}
-		if moved != 2 || len(skipped) != 0 || len(next) != 4 {
-			t.Fatalf("moved=%d skipped=%v next=%d, want (2, 空, 4)", moved, skipped, len(next))
+		if result.moved != 2 || len(result.skipped) != 0 || len(result.links) != 4 {
+			t.Fatalf("moved=%d skipped=%v next=%d, want (2, 空, 4)", result.moved, result.skipped, len(result.links))
+		}
+		if result.oldPath != "a" || result.newPath != "b" {
+			t.Errorf("归一前后缀 = (%q, %q), want (a, b)", result.oldPath, result.newPath)
 		}
 		byID := map[string]string{}
-		for _, l := range next {
+		for _, l := range result.links {
 			byID[l.ID] = l.Path
 		}
 		if byID["1"] != "b" || byID["2"] != "b/x" {
@@ -498,12 +501,12 @@ func TestWebLinkRewriteFolderBoundaryAndMerge(t *testing.T) {
 	})
 
 	t.Run("允许移到根", func(t *testing.T) {
-		next, _, _, err := rewriteWebLinkPath(links, "a", "")
+		result, err := rewriteWebLinkPath(links, nil, "a", "")
 		if err != nil {
 			t.Fatalf("rewriteWebLinkPath() error = %v", err)
 		}
 		byID := map[string]string{}
-		for _, l := range next {
+		for _, l := range result.links {
 			byID[l.ID] = l.Path
 		}
 		if byID["1"] != "" || byID["2"] != "x" {
@@ -515,37 +518,61 @@ func TestWebLinkRewriteFolderBoundaryAndMerge(t *testing.T) {
 		for _, tc := range []struct{ old, new string }{
 			{"a", "a/sub"}, {"a", "a"}, {"A/x", "a/x/y"}, {"", "b"},
 		} {
-			_, _, _, err := rewriteWebLinkPath(links, tc.old, tc.new)
+			_, err := rewriteWebLinkPath(links, nil, tc.old, tc.new)
 			if !isWebLinkCode(err, model.ErrCodeWebLinkFolderMoveInvalid) {
 				t.Errorf("rewriteWebLinkPath(%q,%q) error = %v, want %s", tc.old, tc.new, err, model.ErrCodeWebLinkFolderMoveInvalid)
 			}
 		}
 	})
 
-	t.Run("旧前缀零命中与非法前缀", func(t *testing.T) {
-		if _, _, _, err := rewriteWebLinkPath(links, "not-exist", "b"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderMoveInvalid) {
-			t.Errorf("零命中 error = %v, want %s", err, model.ErrCodeWebLinkFolderMoveInvalid)
+	t.Run("网址与清单皆零命中才拒绝，非法前缀整批拒绝", func(t *testing.T) {
+		if _, err := rewriteWebLinkPath(links, nil, "not-exist", "b"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderMoveInvalid) {
+			t.Errorf("网址与清单皆零命中 error = %v, want %s", err, model.ErrCodeWebLinkFolderMoveInvalid)
 		}
-		if _, _, _, err := rewriteWebLinkPath(links, "a", "b/%x"); !isWebLinkCode(err, model.ErrCodeWebLinkPathInvalid) {
+		if _, err := rewriteWebLinkPath(links, nil, "a", "b/%x"); !isWebLinkCode(err, model.ErrCodeWebLinkPathInvalid) {
 			t.Errorf("非法新前缀 error = %v, want %s", err, model.ErrCodeWebLinkPathInvalid)
+		}
+	})
+
+	t.Run("显式清单命中旧前缀时纯空目录也可改键（Moved=0、Skipped 空）", func(t *testing.T) {
+		result, err := rewriteWebLinkPath(nil, []string{"工作/项目/文档", "归档"}, "工作/项目", "新项目")
+		if err != nil {
+			t.Fatalf("rewriteWebLinkPath() error = %v", err)
+		}
+		if result.moved != 0 || len(result.skipped) != 0 || len(result.links) != 0 {
+			t.Errorf("纯空目录改键 = (moved=%d, skipped=%v, links=%d), want (0, 空, 0)", result.moved, result.skipped, len(result.links))
+		}
+		if result.oldPath != "工作/项目" || result.newPath != "新项目" {
+			t.Errorf("归一前后缀 = (%q, %q)", result.oldPath, result.newPath)
+		}
+		// 清单改写复用同一对归一前缀，含子树、不误命中相邻前缀
+		folders := rewriteWebLinkFolderPaths([]string{"工作/项目/文档", "工作/项目/文档/子页", "工作项目/文档", "归档"}, result.oldPath, result.newPath)
+		want := []string{"新项目/文档", "新项目/文档/子页", "工作项目/文档", "归档"}
+		if len(folders) != len(want) {
+			t.Fatalf("清单改写 = %v, want %v", folders, want)
+		}
+		for i := range want {
+			if folders[i] != want[i] {
+				t.Errorf("清单改写第 %d 项 = %q, want %q", i, folders[i], want[i])
+			}
 		}
 	})
 
 	t.Run("目标合并：重复 URL 保留目标侧并给明细", func(t *testing.T) {
 		withTarget := append([]model.WebLink{}, links...)
 		withTarget = append(withTarget, model.WebLink{ID: "target", URL: "http://EXAMPLE.com:80/1", Path: "b"})
-		next, moved, skipped, err := rewriteWebLinkPath(withTarget, "a", "b")
+		result, err := rewriteWebLinkPath(withTarget, nil, "a", "b")
 		if err != nil {
 			t.Fatalf("rewriteWebLinkPath() error = %v", err)
 		}
-		if moved != 1 || len(skipped) != 1 {
-			t.Fatalf("moved=%d skipped=%v, want (1, 1 条明细)", moved, skipped)
+		if result.moved != 1 || len(result.skipped) != 1 {
+			t.Fatalf("moved=%d skipped=%v, want (1, 1 条明细)", result.moved, result.skipped)
 		}
-		if !strings.Contains(skipped[0], "重复") {
-			t.Errorf("合并明细不可理解，got %q", skipped[0])
+		if !strings.Contains(result.skipped[0], "重复") {
+			t.Errorf("合并明细不可理解，got %q", result.skipped[0])
 		}
 		foundTarget, foundSource1 := false, false
-		for _, l := range next {
+		for _, l := range result.links {
 			if l.ID == "target" {
 				foundTarget = true
 			}
@@ -554,7 +581,7 @@ func TestWebLinkRewriteFolderBoundaryAndMerge(t *testing.T) {
 			}
 		}
 		if !foundTarget || foundSource1 {
-			t.Errorf("应保留目标侧、跳过源侧，next = %+v", next)
+			t.Errorf("应保留目标侧、跳过源侧，next = %+v", result.links)
 		}
 	})
 }
@@ -906,5 +933,489 @@ func TestWebLinkExportImport(t *testing.T) {
 	}
 	if len(mustListWebLink(t, svc)) != 2 {
 		t.Errorf("整批校验失败不应改变列表，got %d 条", len(mustListWebLink(t, svc)))
+	}
+}
+
+// ---- 显式目录清单（D1/D3/D4/D6）----
+
+// readWebLinkFileFolders 直读落盘 JSON 的 folders 字段，验证磁盘态与内存态一致。
+func readWebLinkFileFolders(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取网址文件失败: %v", err)
+	}
+	var file struct {
+		Folders []string `json:"folders"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("解析网址文件失败: %v", err)
+	}
+	return file.Folders
+}
+
+func TestWebLinkFoldersCreateListDeleteAndPersist(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	svc := NewWebLinkService(path)
+
+	created, err := svc.CreateFolder("工作\\项目\\文档\\")
+	if err != nil {
+		t.Fatalf("CreateFolder() error = %v", err)
+	}
+	if len(created) != 1 || created[0] != "工作/项目/文档" {
+		t.Fatalf("CreateFolder() = %v, want 归一后的三级路径", created)
+	}
+	if _, err := svc.CreateFolder("dev/Docs"); err != nil {
+		t.Fatalf("前置 CreateFolder(dev/Docs) error = %v", err)
+	}
+
+	// 重复目录（EqualFold 全等判定）与非法/空路径拒绝，且不改变既有清单
+	for _, tc := range []struct {
+		name string
+		path string
+		code string
+	}{
+		{"全等重复", "工作/项目/文档", model.ErrCodeWebLinkFolderExists},
+		{"大小写混写重复", "DEV/docs", model.ErrCodeWebLinkFolderExists},
+		{"非法路径", "a/%b", model.ErrCodeWebLinkPathInvalid},
+		{"空路径", "", model.ErrCodeWebLinkPathInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := svc.CreateFolder(tc.path); !isWebLinkCode(err, tc.code) {
+				t.Fatalf("CreateFolder(%q) error = %v, want %s", tc.path, err, tc.code)
+			}
+			folders, err := svc.Folders()
+			if err != nil || len(folders) != 2 {
+				t.Fatalf("拒绝后清单 = %v, err = %v, want 2 项不变", folders, err)
+			}
+		})
+	}
+
+	// 重载（等价刷新面板 / 重启应用）后空目录仍可见
+	restarted := NewWebLinkService(path)
+	folders, err := restarted.Folders()
+	if err != nil || len(folders) != 2 || folders[0] != "工作/项目/文档" {
+		t.Fatalf("重载 Folders() = %v, err = %v", folders, err)
+	}
+	if got := readWebLinkFileFolders(t, path); len(got) != 2 {
+		t.Errorf("落盘 folders = %v, want 2 项", got)
+	}
+
+	deleted, err := restarted.DeleteFolder("工作/项目/文档")
+	if err != nil {
+		t.Fatalf("DeleteFolder() error = %v", err)
+	}
+	if len(deleted) != 1 || deleted[0] != "dev/Docs" {
+		t.Errorf("DeleteFolder() = %v, want 仅剩 dev/Docs", deleted)
+	}
+	if got, err := restarted.Folders(); err != nil || len(got) != 1 || got[0] != "dev/Docs" {
+		t.Errorf("删除后 Folders() = %v, err = %v", got, err)
+	}
+	if got := readWebLinkFileFolders(t, path); len(got) != 1 {
+		t.Errorf("删除后落盘 folders = %v, want 1 项（刷新后不再出现）", got)
+	}
+}
+
+func TestWebLinkFoldersDeleteGuards(t *testing.T) {
+	svc := newTestWebLinkService(t)
+	if _, err := svc.CreateFolder("dev/docs"); err != nil {
+		t.Fatalf("前置 CreateFolder() error = %v", err)
+	}
+	if _, err := svc.CreateFolder("devil/docs"); err != nil {
+		t.Fatalf("前置 CreateFolder(devil/docs) error = %v", err)
+	}
+
+	child, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/child", Path: "dev/docs/api"})
+	if err != nil {
+		t.Fatalf("前置 Add(子目录网址) error = %v", err)
+	}
+	if _, err := svc.DeleteFolder("dev/docs"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderNotEmpty) {
+		t.Fatalf("子目录有网址时 error = %v, want %s", err, model.ErrCodeWebLinkFolderNotEmpty)
+	}
+	if err := svc.Delete(child.ID); err != nil {
+		t.Fatalf("前置 Delete(子目录网址) error = %v", err)
+	}
+
+	exact, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/exact", Path: "dev/docs"})
+	if err != nil {
+		t.Fatalf("前置 Add(恰等网址) error = %v", err)
+	}
+	if _, err := svc.DeleteFolder("dev/docs"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderNotEmpty) {
+		t.Fatalf("目录自身有网址时 error = %v, want %s", err, model.ErrCodeWebLinkFolderNotEmpty)
+	}
+	if err := svc.Delete(exact.ID); err != nil {
+		t.Fatalf("前置 Delete(恰等网址) error = %v", err)
+	}
+
+	// 非清单项与虚拟根拒绝；'dev' 不得误命中 'devil/docs' 的网址
+	if _, err := svc.DeleteFolder("dev"); !isWebLinkCode(err, model.ErrCodeWebLinkNotFound) {
+		t.Errorf("非清单目录 error = %v, want %s", err, model.ErrCodeWebLinkNotFound)
+	}
+	if _, err := svc.DeleteFolder(""); !isWebLinkCode(err, model.ErrCodeWebLinkPathInvalid) {
+		t.Errorf("虚拟根 error = %v, want %s", err, model.ErrCodeWebLinkPathInvalid)
+	}
+	if _, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/boundary", Path: "devil/docs/x"}); err != nil {
+		t.Fatalf("前置 Add(边界网址) error = %v", err)
+	}
+	if _, err := svc.CreateFolder("dev"); err != nil {
+		t.Fatalf("前置 CreateFolder(dev) error = %v", err)
+	}
+	if _, err := svc.DeleteFolder("dev"); err != nil {
+		t.Errorf("'dev' 不应误命中 'devil/docs' 下的网址，error = %v", err)
+	}
+
+	// 删除成功后二次删除收敛到 NotFound：级联删除已把 'dev/docs' 一并移除，
+	// 'devil/docs' 不受段边界误命中（D8 第 2 项）。
+	if _, err := svc.DeleteFolder("dev/docs"); !isWebLinkCode(err, model.ErrCodeWebLinkNotFound) {
+		t.Errorf("级联删除后子目录项也应不在清单，error = %v, want %s", err, model.ErrCodeWebLinkNotFound)
+	}
+	if _, err := svc.DeleteFolder("dev"); !isWebLinkCode(err, model.ErrCodeWebLinkNotFound) {
+		t.Errorf("二次删除 error = %v, want %s", err, model.ErrCodeWebLinkNotFound)
+	}
+	if remaining, err := svc.Folders(); err != nil || len(remaining) != 1 || remaining[0] != "devil/docs" {
+		t.Errorf("级联删除后清单 = %v, err = %v, want 仅剩 devil/docs", remaining, err)
+	}
+}
+
+// D8 第 2 项：删除显式目录时级联移除全部显式子目录项，守卫仍先拦网址、不删网址。
+func TestWebLinkFoldersDeleteCascadeGuardedByLinks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	svc := NewWebLinkService(path)
+	for _, folder := range []string{"工作", "工作/项目", "工作/项目/文档", "归档"} {
+		if _, err := svc.CreateFolder(folder); err != nil {
+			t.Fatalf("前置 CreateFolder(%q) error = %v", folder, err)
+		}
+	}
+	// 无关目录下的网址不得被级联删除误删
+	outside, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/outside", Path: "归档/docs"})
+	if err != nil {
+		t.Fatalf("前置 Add(归档/docs) error = %v", err)
+	}
+	// 子目录下有网址时，删除父目录仍被 E_WEB_LINK_FOLDER_NOT_EMPTY 守卫拒绝
+	inside, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/inside", Path: "工作/项目/文档/spec"})
+	if err != nil {
+		t.Fatalf("前置 Add(工作/项目/文档/spec) error = %v", err)
+	}
+	if _, err := svc.DeleteFolder("工作"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderNotEmpty) {
+		t.Fatalf("子目录有网址时 error = %v, want %s", err, model.ErrCodeWebLinkFolderNotEmpty)
+	}
+	before, err := svc.Folders()
+	if err != nil || len(before) != 4 {
+		t.Fatalf("守卫拒绝后清单 = %v, err = %v, want 4 项不变", before, err)
+	}
+
+	if err := svc.Delete(inside.ID); err != nil {
+		t.Fatalf("前置 Delete(子目录网址) error = %v", err)
+	}
+	after, err := svc.DeleteFolder("工作")
+	if err != nil {
+		t.Fatalf("DeleteFolder(工作) error = %v", err)
+	}
+	if len(after) != 1 || after[0] != "归档" {
+		t.Errorf("级联删除后清单 = %v, want 仅剩 归档", after)
+	}
+	if removed := len(before) - len(after); removed != 3 {
+		t.Errorf("级联删除数量 = %d, want 3（父目录 + 2 个显式子目录）", removed)
+	}
+	// 守卫不删网址：无关目录下的记录仍在
+	list := mustListWebLink(t, svc)
+	if len(list) != 1 || list[0].ID != outside.ID {
+		t.Errorf("级联删除后网址 = %+v, want 保留 %q", list, outside.ID)
+	}
+	// 重载与磁盘态一致
+	reloaded, err := NewWebLinkService(path).Folders()
+	if err != nil || len(reloaded) != 1 || reloaded[0] != "归档" {
+		t.Errorf("重载后 Folders() = %v, err = %v", reloaded, err)
+	}
+	if got := readWebLinkFileFolders(t, path); len(got) != 1 || got[0] != "归档" {
+		t.Errorf("落盘 folders = %v, want 仅剩 归档", got)
+	}
+}
+
+// D8 第 1 项：纯空目录改键只同步清单，Moved=0、Skipped 空，仍无条件原子落盘。
+func TestWebLinkFoldersRewriteEmptyFolderOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	svc := NewWebLinkService(path)
+	for _, folder := range []string{"工作/项目/文档", "工作/项目/文档/子页", "归档"} {
+		if _, err := svc.CreateFolder(folder); err != nil {
+			t.Fatalf("前置 CreateFolder(%q) error = %v", folder, err)
+		}
+	}
+	result, err := svc.RewriteFolder("工作/项目", "新项目")
+	if err != nil {
+		t.Fatalf("RewriteFolder() error = %v", err)
+	}
+	if result.Moved != 0 || len(result.Skipped) != 0 {
+		t.Errorf("纯空目录改键 = (Moved=%d, Skipped=%v), want (0, 空)", result.Moved, result.Skipped)
+	}
+	want := []string{"新项目/文档", "新项目/文档/子页", "归档"}
+	folders, err := svc.Folders()
+	if err != nil || len(folders) != len(want) {
+		t.Fatalf("改键后 Folders() = %v, err = %v, want %v", folders, err, want)
+	}
+	for i := range want {
+		if folders[i] != want[i] {
+			t.Errorf("改键后第 %d 项 = %q, want %q", i, folders[i], want[i])
+		}
+	}
+	// 重载（等价刷新 / 重启）与磁盘态一致：Moved=0 也必须落盘
+	reloaded, err := NewWebLinkService(path).Folders()
+	if err != nil || len(reloaded) != len(want) {
+		t.Fatalf("重载后 Folders() = %v, err = %v, want %v", reloaded, err, want)
+	}
+	for i := range want {
+		if reloaded[i] != want[i] {
+			t.Errorf("重载后第 %d 项 = %q, want %q", i, reloaded[i], want[i])
+		}
+	}
+	if got := readWebLinkFileFolders(t, path); len(got) != len(want) || got[0] != want[0] {
+		t.Errorf("落盘 folders = %v, want %v", got, want)
+	}
+	// 网址与清单皆零命中时仍拒绝（不放宽为「任意路径都可改键」）
+	if _, err := svc.RewriteFolder("不存在", "另一个目录"); !isWebLinkCode(err, model.ErrCodeWebLinkFolderMoveInvalid) {
+		t.Errorf("皆零命中 error = %v, want %s", err, model.ErrCodeWebLinkFolderMoveInvalid)
+	}
+}
+
+func TestWebLinkFoldersRewriteSyncAndRollback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	svc := NewWebLinkService(path)
+	for _, folder := range []string{"工作/项目/文档", "工作/项目/文档/子页", "归档"} {
+		if _, err := svc.CreateFolder(folder); err != nil {
+			t.Fatalf("前置 CreateFolder(%q) error = %v", folder, err)
+		}
+	}
+	if _, err := svc.Add(model.WebLinkDraft{URL: "http://example.com/a", Path: "工作/项目/文档"}); err != nil {
+		t.Fatalf("前置 Add() error = %v", err)
+	}
+
+	if _, err := svc.RewriteFolder("工作/项目", "新项目"); err != nil {
+		t.Fatalf("RewriteFolder() error = %v", err)
+	}
+	want := []string{"新项目/文档", "新项目/文档/子页", "归档"}
+	folders, err := svc.Folders()
+	if err != nil || len(folders) != len(want) {
+		t.Fatalf("改键后 Folders() = %v, err = %v, want %v", folders, err, want)
+	}
+	for i := range want {
+		if folders[i] != want[i] {
+			t.Errorf("改键后第 %d 项 = %q, want %q", i, folders[i], want[i])
+		}
+	}
+	if got := readWebLinkFileFolders(t, path); len(got) != len(want) || got[0] != want[0] {
+		t.Errorf("改键后落盘 folders = %v, want %v（无幽灵旧目录）", got, want)
+	}
+	reloaded, err := NewWebLinkService(path).Folders()
+	if err != nil || len(reloaded) != len(want) || reloaded[0] != want[0] {
+		t.Errorf("重载后 Folders() = %v, err = %v", reloaded, err)
+	}
+
+	// 移到根：目录本身退化为虚拟根不入清单，子目录剥去前导斜杠
+	if _, err := svc.RewriteFolder("新项目", ""); err != nil {
+		t.Fatalf("RewriteFolder(移到根) error = %v", err)
+	}
+	wantRoot := []string{"文档", "文档/子页", "归档"}
+	folders, err = svc.Folders()
+	if err != nil || len(folders) != len(wantRoot) {
+		t.Fatalf("移到根后 Folders() = %v, err = %v, want %v", folders, err, wantRoot)
+	}
+	for i := range wantRoot {
+		if folders[i] != wantRoot[i] {
+			t.Errorf("移到根后第 %d 项 = %q, want %q", i, folders[i], wantRoot[i])
+		}
+	}
+
+	// 落盘失败：网址与目录清单一起回滚
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RewriteFolder("文档", "另一目录"); err == nil || !strings.Contains(err.Error(), "保存网址失败") {
+		t.Fatalf("落盘失败应返回保存错误, got %v", err)
+	}
+	folders, err = svc.Folders()
+	if err != nil || len(folders) != len(wantRoot) || folders[0] != "文档" {
+		t.Errorf("落盘失败后目录清单未回滚 = %v, err = %v", folders, err)
+	}
+}
+
+func TestWebLinkFoldersExportImportAndCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	// 旧 schemaVersion=0（无版本字段）落盘文件：无 folders，正常加载
+	legacy := `{"links":[{"id":"x","title":"中文标题","url":"http://example.com/a"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewWebLinkService(path)
+	if got, err := svc.Folders(); err != nil || len(got) != 0 {
+		t.Fatalf("旧文件 Folders() = %v, err = %v, want 空清单", got, err)
+	}
+	if list := mustListWebLink(t, svc); len(list) != 1 {
+		t.Fatalf("旧文件列表 = %d 条, want 1", len(list))
+	}
+
+	// 旧导出文本（无 folders）正常导入
+	oldExport := `{"schemaVersion":1,"exportedAt":2000,"links":[{"id":"y","url":"http://example.com/b"}]}`
+	if _, err := svc.ImportJSON(oldExport); err != nil {
+		t.Fatalf("旧导出文本导入 error = %v", err)
+	}
+	if _, err := svc.CreateFolder("工作/项目/文档"); err != nil {
+		t.Fatalf("前置 CreateFolder() error = %v", err)
+	}
+
+	text, err := svc.ExportJSON()
+	if err != nil {
+		t.Fatalf("ExportJSON() error = %v", err)
+	}
+	var exported struct {
+		SchemaVersion int             `json:"schemaVersion"`
+		Folders       []string        `json:"folders"`
+		Links         []model.WebLink `json:"links"`
+	}
+	if err := json.Unmarshal([]byte(text), &exported); err != nil {
+		t.Fatalf("导出文本不是合法 JSON: %v", err)
+	}
+	if exported.SchemaVersion != 1 || len(exported.Folders) != 1 || exported.Folders[0] != "工作/项目/文档" || len(exported.Links) != 2 {
+		t.Fatalf("导出文本未带出目录清单，got %+v", exported)
+	}
+
+	// 新版导出文本被「只认 0/1 且无 folders 字段」的旧版应用解析：未知字段静默忽略
+	var legacyParser struct {
+		SchemaVersion int             `json:"schemaVersion"`
+		Links         []model.WebLink `json:"links"`
+	}
+	if err := json.Unmarshal([]byte(text), &legacyParser); err != nil || len(legacyParser.Links) != 2 {
+		t.Errorf("旧版解析器读取新版导出文本失败 = %v, links=%d", err, len(legacyParser.Links))
+	}
+
+	// 备份还原：folders 与 links 同一次原子合并
+	fresh := NewWebLinkService(filepath.Join(dir, "fresh.json"))
+	result, err := fresh.ImportJSON(text)
+	if err != nil {
+		t.Fatalf("ImportJSON(新版导出文本) error = %v", err)
+	}
+	if result.Added != 2 {
+		t.Errorf("还原 Added = %d, want 2", result.Added)
+	}
+	folders, err := fresh.Folders()
+	if err != nil || len(folders) != 1 || folders[0] != "工作/项目/文档" {
+		t.Errorf("还原 Folders() = %v, err = %v", folders, err)
+	}
+	// 导出再导入网址维度为空操作，目录清单不重复
+	if _, err := fresh.ImportJSON(text); err != nil {
+		t.Fatalf("导出再导入 error = %v", err)
+	}
+	folders, err = fresh.Folders()
+	if err != nil || len(folders) != 1 {
+		t.Errorf("导出再导入后目录清单重复 = %v, err = %v", folders, err)
+	}
+
+	// 整批校验失败：folders 类型错 / 含非法项 / 含空串均整批拒绝且不落盘
+	invalidCases := []string{
+		`{"schemaVersion":1,"links":[],"folders":{"a":1}}`,
+		`{"schemaVersion":1,"links":[],"folders":["a/%b"]}`,
+		`{"schemaVersion":1,"links":[],"folders":[""]}`,
+		`{"schemaVersion":1,"links":[],"folders":"不是数组"}`,
+	}
+	for _, raw := range invalidCases {
+		if _, err := fresh.ImportJSON(raw); !isWebLinkCode(err, model.ErrCodeWebLinkImportInvalid) {
+			t.Errorf("ImportJSON(%s) error = %v, want %s", raw, err, model.ErrCodeWebLinkImportInvalid)
+		}
+	}
+	folders, err = fresh.Folders()
+	if err != nil || len(folders) != 1 {
+		t.Errorf("整批校验失败后目录清单被污染 = %v, err = %v", folders, err)
+	}
+
+	// 未知顶层字段忽略 + 新目录与既有清单合并去重（EqualFold）
+	mergeText := `{"schemaVersion":1,"links":[],"folders":["工作/项目/文档","新目录","新目录"],"unknown":123}`
+	if _, err := fresh.ImportJSON(mergeText); err != nil {
+		t.Fatalf("未知字段与新目录导入 error = %v", err)
+	}
+	folders, err = fresh.Folders()
+	if err != nil || len(folders) != 2 || folders[1] != "新目录" {
+		t.Errorf("合并去重后 Folders() = %v, err = %v, want [工作/项目/文档 新目录]", folders, err)
+	}
+}
+
+func TestWebLinkFoldersLoadCleaningAndCorruptBackup(t *testing.T) {
+	t.Run("加载期清洗非法/空/重复目录项", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "web_links.json")
+		raw := `{"schemaVersion":1,"links":[],"folders":[
+			"工作/项目/文档","工作/项目/文档","a/%b","","dev/Docs","dev/docs","\\归档\\"
+		]}`
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		folders, err := NewWebLinkService(path).Folders()
+		if err != nil {
+			t.Fatalf("Folders() error = %v", err)
+		}
+		want := []string{"工作/项目/文档", "dev/Docs", "归档"}
+		if len(folders) != len(want) {
+			t.Fatalf("清洗后 Folders() = %v, want %v", folders, want)
+		}
+		for i := range want {
+			if folders[i] != want[i] {
+				t.Errorf("清洗后第 %d 项 = %q, want %q", i, folders[i], want[i])
+			}
+		}
+	})
+
+	t.Run("folders 类型错误的落盘文件降级并恰好留底一份", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "web_links.json")
+		raw := `{"schemaVersion":1,"links":[],"folders":{"a":1}}`
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		svc := NewWebLinkService(path)
+		if list := mustListWebLink(t, svc); len(list) != 0 {
+			t.Fatalf("损坏文件应降级空列表，got %+v", list)
+		}
+		if folders, err := svc.Folders(); err != nil || len(folders) != 0 {
+			t.Errorf("降级后 Folders() = %v, err = %v, want 空清单", folders, err)
+		}
+		matches, _ := filepath.Glob(path + ".bak.*")
+		if len(matches) != 1 {
+			t.Errorf("损坏留底备份 = %v, want 恰好 1 份", matches)
+		}
+	})
+}
+
+func TestWebLinkFoldersSaveFailureRollback(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "web_links.json")
+	svc := NewWebLinkService(path)
+	if _, err := svc.CreateFolder("dev/docs"); err != nil {
+		t.Fatalf("前置 CreateFolder() error = %v", err)
+	}
+
+	// 目标路径换成目录：util.SaveJSON 的 rename 恒失败，制造稳定落盘错误
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateFolder("another"); err == nil || !strings.Contains(err.Error(), "保存网址失败") {
+		t.Fatalf("CreateFolder 落盘失败应返回保存错误, got %v", err)
+	}
+	if folders, err := svc.Folders(); err != nil || len(folders) != 1 || folders[0] != "dev/docs" {
+		t.Errorf("CreateFolder 失败后清单未回滚 = %v, err = %v", folders, err)
+	}
+	if _, err := svc.DeleteFolder("dev/docs"); err == nil || !strings.Contains(err.Error(), "保存网址失败") {
+		t.Fatalf("DeleteFolder 落盘失败应返回保存错误, got %v", err)
+	}
+	if folders, err := svc.Folders(); err != nil || len(folders) != 1 || folders[0] != "dev/docs" {
+		t.Errorf("DeleteFolder 失败后清单未回滚 = %v, err = %v", folders, err)
 	}
 }

@@ -4,8 +4,11 @@ package model
 // data/web_links.json）。
 //
 // 与 Prompt / TempTodo 同构：扁平 JSON 清单 + 16 位 hex ID + Unix 毫秒时间戳。
-// Path 是相对虚拟根的目录键（正斜杠分段、空串表示根目录），目录节点不落库，
-// 由 Path 集合在前端派生。URL 落盘前经 http(s) allowlist 与 RFC 3986 语法归一。
+// Path 是相对虚拟根的目录键（正斜杠分段、空串表示根目录）。目录节点有两个
+// 来源：网址 Path 集合，以及 data/web_links.json 顶层 folders 显式目录清单
+// （手动新建的空目录持久化，刷新/重启后仍可见）；二者在前端求并集后派生。
+// 目录清单不新增 model struct，列举/创建/删除三方法均返回普通 []string。
+// URL 落盘前经 http(s) allowlist 与 RFC 3986 语法归一。
 //
 // 打开动作只更新 LastOpenedAt 与 OpenCount，不自动删除、不自动归档；已读 /
 // 归档 / 固定由用户手动标记。Source 为后续自动采集预留扩展点，本期仅使用

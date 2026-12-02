@@ -613,6 +613,11 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   // 兜底与 E2E 通用转发不漏项。
   ListWebLinks: [],
   ListFavoriteWebLinks: [],
+  // 显式目录清单（D1）：列举与创建/删除均返回字符串数组（后者为更新后的完整清单），
+  // 常驻挂载即调 ListWebLinkFolders，默认空数组与后端空清单等价。
+  ListWebLinkFolders: [],
+  CreateWebLinkFolder: [],
+  DeleteWebLinkFolder: [],
   AddWebLink: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },
   UpdateWebLink: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },
   RecordWebLinkOpen: { id: '', title: '', url: '', path: '', tags: [], note: '', source: '', createdAt: 0, updatedAt: 0, lastOpenedAt: 0, openCount: 0, read: false, archived: false, pinned: false },

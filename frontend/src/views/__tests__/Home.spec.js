@@ -84,14 +84,21 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   AddPrompt: vi.fn(() => Promise.resolve({})),
   UpdatePrompt: vi.fn(() => Promise.resolve()),
   DeletePrompt: vi.fn(() => Promise.resolve()),
-  // 网页地址缓存签页（WebLinkCachePanel v-show 常驻挂载，挂载即拉列表与常用网址）
+  // 网页地址缓存签页（WebLinkCachePanel v-show 常驻挂载，挂载即拉列表、常用网址
+  // 与显式目录清单）。文件级 mock 需与真实绑定同名，否则访问缺失导出会抛错。
   ListWebLinks: vi.fn(() => Promise.resolve([])),
+  ListWebLinkFolders: vi.fn(() => Promise.resolve([])),
+  CreateWebLinkFolder: vi.fn(() => Promise.resolve([])),
+  DeleteWebLinkFolder: vi.fn(() => Promise.resolve([])),
   ListFavoriteWebLinks: vi.fn(() => Promise.resolve([])),
   AddWebLink: vi.fn(() => Promise.resolve({})),
   UpdateWebLink: vi.fn(() => Promise.resolve({})),
   DeleteWebLink: vi.fn(() => Promise.resolve()),
   RecordWebLinkOpen: vi.fn(() => Promise.resolve({})),
   AddWebLinksFromText: vi.fn(() => Promise.resolve({ added: 0, skipped: [], failed: [] })),
+  MoveWebLinkFolder: vi.fn(() => Promise.resolve({ moved: 0, skipped: [] })),
+  ExportWebLinksJSON: vi.fn(() => Promise.resolve('')),
+  ImportWebLinksJSON: vi.fn(() => Promise.resolve({ added: 0, skipped: [], failed: [] })),
   // 概览面板（v-show 常驻挂载于 Home）：切到 overview 时拉取快照 + T4 门槛取证埋点。
   // 文件级 mock 需与真实绑定同名，否则 watch 命中后访问缺失导出会抛错。
   GetOverviewSnapshot: vi.fn(() => Promise.resolve(null)),

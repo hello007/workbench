@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
   confirm: vi.fn(() => Promise.resolve(true)),
   list: vi.fn(),
+  listFolders: vi.fn(),
+  createFolder: vi.fn(),
+  deleteFolder: vi.fn(),
   favorites: vi.fn(),
   add: vi.fn(),
   update: vi.fn(),
@@ -33,6 +36,9 @@ vi.mock('element-plus', async () => {
 // 裁决 2：组件直接 import wailsjs/go/main/App，单测按同一模块 ID 完整替换
 vi.mock('../../../wailsjs/go/main/App', () => ({
   ListWebLinks: (...args) => mocks.list(...args),
+  ListWebLinkFolders: (...args) => mocks.listFolders(...args),
+  CreateWebLinkFolder: (...args) => mocks.createFolder(...args),
+  DeleteWebLinkFolder: (...args) => mocks.deleteFolder(...args),
   ListFavoriteWebLinks: (...args) => mocks.favorites(...args),
   AddWebLink: (...args) => mocks.add(...args),
   UpdateWebLink: (...args) => mocks.update(...args),
@@ -131,9 +137,20 @@ const ElInputStub = {
   emits: ['update:modelValue']
 }
 
+// el-autocomplete 桩：EP 真机把 $attrs 透给内层 ElInput（data-field 落在原生
+// input 上，见 e2e-testing.md §5.4），桩用单根 input + fallthrough 复现该形态；
+// 输入即写 v-model，选中候选的 select 事件由用例显式 emit 驱动。
+const ElAutocompleteStub = {
+  name: 'ElAutocompleteStub',
+  template: `<input :value="modelValue" :placeholder="placeholder" @input="$emit('update:modelValue', $event.target.value)" />`,
+  props: ['modelValue', 'placeholder', 'fetchSuggestions', 'valueKey', 'selectWhenUnmatched', 'clearable', 'debounce'],
+  emits: ['update:modelValue', 'select']
+}
+
 const stubs = {
   'el-icon': { template: '<i><slot /></i>' },
   'el-input': ElInputStub,
+  'el-autocomplete': ElAutocompleteStub,
   'el-button': {
     template: '<button v-bind="$attrs" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
     props: ['disabled', 'type', 'size', 'loading', 'link'],
@@ -147,7 +164,13 @@ const stubs = {
   'el-dialog': {
     template: `<div v-if="modelValue" class="stub-dialog"><div class="dialog-title">{{ title }}</div><slot /><div class="dialog-footer"><slot name="footer" /></div></div>`,
     props: ['modelValue', 'title', 'width', 'appendToBody', 'closeOnClickModal'],
-    emits: ['update:modelValue']
+    emits: ['update:modelValue', 'opened'],
+    // 真机 EP 的 opened 在打开动画结束后触发；桩延后一 tick 等弹窗内容渲染完
+    watch: {
+      modelValue(value, old) {
+        if (value && !old) this.$nextTick(() => this.$emit('opened'))
+      }
+    }
   },
   'el-tree': ElTreeStub
 }
@@ -167,6 +190,9 @@ describe('WebLinkCachePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.list.mockResolvedValue(sampleLinks)
+    mocks.listFolders.mockResolvedValue([])
+    mocks.createFolder.mockResolvedValue([])
+    mocks.deleteFolder.mockResolvedValue([])
     mocks.favorites.mockResolvedValue([sampleLinks[1]])
     mocks.add.mockResolvedValue(makeLink())
     mocks.update.mockResolvedValue(makeLink())
@@ -558,6 +584,242 @@ describe('WebLinkCachePanel', () => {
     expect(mocks.message.error).toHaveBeenCalledWith('导入网址失败：导入文件不是合法的网址 JSON')
     expect(wrapper.find('[data-result="file-added"]').exists()).toBe(false)
   })
+
+  // ---- 显式目录清单（D1/D3/D4/D7）----
+  it('显式空目录可见：/ 分段与中文路径派生完整三级层级，徽标仍只数网址', async () => {
+    mocks.listFolders.mockResolvedValue(['工作/项目/文档'])
+    const wrapper = await mountPanel()
+    expect(wrapper.find('[data-folder-path="工作"]').exists()).toBe(true)
+    expect(wrapper.find('[data-folder-path="工作/项目"]').exists()).toBe(true)
+    const leaf = wrapper.find('[data-folder-path="工作/项目/文档"]')
+    expect(leaf.exists()).toBe(true)
+    expect(leaf.find('.folder-node-badge').text()).toBe('0')
+    expect(wrapper.find('[data-folder-path=""]').find('.folder-node-badge').text()).toBe('4')
+  })
+
+  it('显式清单与网址 Path 合并：同一路径只产生一个目录节点', async () => {
+    mocks.listFolders.mockResolvedValue(['dev/api'])
+    const wrapper = await mountPanel()
+    expect(wrapper.findAll('[data-folder-path="dev/api"]')).toHaveLength(1)
+  })
+
+  it('新建目录：反斜杠多级路径归一后提交，成功后选中并展开新路径', async () => {
+    mocks.listFolders.mockResolvedValueOnce([]).mockResolvedValue(['工作/项目/文档'])
+    mocks.createFolder.mockResolvedValue(['工作/项目/文档'])
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    expect(dialog.find('.dialog-title').text()).toBe('新建目录')
+    await dialog.find('[data-field="create-folder-path"]').setValue('\\工作\\项目\\文档\\')
+    await dialog.find('[data-action="create-folder-confirm"]').trigger('click')
+    await flushPromises()
+    for (let i = 0; i < 4; i++) await nextTick()
+    expect(mocks.createFolder).toHaveBeenCalledWith('工作/项目/文档')
+    expect(wrapper.find('[data-folder-path="工作/项目/文档"]').exists()).toBe(true)
+    expect(wrapper.vm.selectedFolder).toBe('工作/项目/文档')
+    expect(wrapper.vm.expandedKeys).toContain('工作/项目/文档')
+  })
+
+  it('新建目录：空路径与非法路径本地拦截，不调 RPC', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-action="create-folder-confirm"]').trigger('click')
+    expect(mocks.createFolder).not.toHaveBeenCalled()
+    await dialog.find('[data-field="create-folder-path"]').setValue('dev/a_b')
+    await dialog.find('[data-action="create-folder-confirm"]').trigger('click')
+    expect(mocks.createFolder).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+  })
+
+  it('新建目录重复：E_WEB_LINK_FOLDER_EXISTS 经 handleError 分流为 warning', async () => {
+    mocks.createFolder.mockRejectedValue({ code: 'E_WEB_LINK_FOLDER_EXISTS', message: '该目录已存在：dev' })
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="create-folder-path"]').setValue('dev')
+    await dialog.find('[data-action="create-folder-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.message.warning).toHaveBeenCalledWith('该目录已存在：dev')
+    expect(mocks.message.error).not.toHaveBeenCalled()
+  })
+
+  it('删除目录守卫：虚拟根 / 非显式清单 / 有网址落入均本地拦截，不调 RPC、不弹确认', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="delete-folder"]').trigger('click')
+    expect(mocks.deleteFolder).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-folder-path="dev"]').trigger('click')
+    await wrapper.find('[data-action="delete-folder"]').trigger('click')
+    expect(mocks.deleteFolder).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+
+    mocks.listFolders.mockResolvedValue(['dev/api'])
+    const occupied = await mountPanel()
+    await occupied.find('[data-folder-path="dev/api"]').trigger('click')
+    await occupied.find('[data-action="delete-folder"]').trigger('click')
+    expect(mocks.deleteFolder).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.message.warning).toHaveBeenCalled()
+  })
+
+  it('删除空目录：二次确认后 DeleteWebLinkFolder，成功复位选中且目录不再出现', async () => {
+    mocks.listFolders.mockResolvedValueOnce(['工作/项目/文档']).mockResolvedValue([])
+    mocks.deleteFolder.mockResolvedValue([])
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-folder-path="工作/项目/文档"]').trigger('click')
+    await wrapper.find('[data-action="delete-folder"]').trigger('click')
+    await flushPromises()
+    for (let i = 0; i < 3; i++) await nextTick()
+    expect(mocks.confirm).toHaveBeenCalled()
+    expect(mocks.deleteFolder).toHaveBeenCalledWith('工作/项目/文档')
+    expect(wrapper.vm.selectedFolder).toBe('')
+    expect(wrapper.find('[data-folder-path="工作/项目/文档"]').exists()).toBe(false)
+  })
+
+  it('load() 目录清单单独失败：网址与常用网址仍渲染，目录清单保留旧值', async () => {
+    mocks.listFolders
+      .mockResolvedValueOnce(['工作/项目/文档'])
+      .mockRejectedValueOnce(new Error('目录清单读取失败'))
+    const wrapper = await mountPanel()
+    expect(wrapper.find('[data-folder-path="工作/项目/文档"]').exists()).toBe(true)
+    // 「打开」触发第二次 load：目录 RPC 单独失败，另外两个仍成功并赋值
+    await wrapper.find('[data-web-link-id="l1"] [data-action="open"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.link-item')).toHaveLength(4)
+    expect(wrapper.findAll('.favorite-item')).toHaveLength(1)
+    expect(wrapper.find('[data-folder-path="工作/项目/文档"]').exists()).toBe(true)
+    expect(mocks.message.error).toHaveBeenCalledWith(expect.stringContaining('加载目录清单失败'))
+  })
+
+  it('删除目录防重：确认与 RPC 在途期间双击只发一次删除请求', async () => {
+    mocks.listFolders.mockResolvedValue(['工作/项目/文档'])
+    let resolveConfirm
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { resolveConfirm = resolve }))
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-folder-path="工作/项目/文档"]').trigger('click')
+    const button = wrapper.find('[data-action="delete-folder"]')
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.deleteFolder).not.toHaveBeenCalled()
+    resolveConfirm(true)
+    await flushPromises()
+    expect(mocks.deleteFolder).toHaveBeenCalledTimes(1)
+  })
+
+  it('手输多级中文目录路径提交 AddWebLink，不写入显式目录清单（D4）', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="url"]').setValue('https://example.com/new')
+    await dialog.find('[data-field="path"]').setValue('工作/项目/文档')
+    await dialog.find('[data-action="save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ path: '工作/项目/文档' }))
+    // 清单写入由 CreateWebLinkFolder 零调用单独断言；listFolders 调用次数与
+    // 「未写显式清单」无因果关系，不做调用次数断言（D9 审核修复第 11 项）。
+    expect(mocks.createFolder).not.toHaveBeenCalled()
+  })
+
+  it('目录候选来自合并后目录树，选中候选回填并归一提交', async () => {
+    mocks.listFolders.mockResolvedValue(['工作/项目/文档'])
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    const autocomplete = dialog.findComponent({ name: 'ElAutocompleteStub' })
+    const cb = vi.fn()
+    autocomplete.props('fetchSuggestions')('工作', cb)
+    expect(cb).toHaveBeenCalledWith(expect.arrayContaining([{ value: '工作/项目/文档' }]))
+    const all = []
+    autocomplete.props('fetchSuggestions')('', value => all.push(...value))
+    expect(all.some(item => item.value === '')).toBe(false) // 候选不含虚拟根空串
+
+    await autocomplete.vm.$emit('select', { value: '工作/项目/文档' })
+    await dialog.find('[data-field="url"]').setValue('https://example.com/new')
+    await dialog.find('[data-action="save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ path: '工作/项目/文档' }))
+  })
+
+  it('改键成功后经 reloadAndRebuildFolders 重拉目录清单，不另造刷新编排', async () => {
+    mocks.listFolders.mockResolvedValue(['dev/api'])
+    const wrapper = await mountPanel()
+    expect(mocks.listFolders).toHaveBeenCalledTimes(1)
+    await wrapper.find('[data-folder-path="dev"]').trigger('click')
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    const dialog = wrapper.find('.stub-dialog')
+    await dialog.find('[data-field="move-new"]').setValue('docs')
+    await dialog.find('[data-action="move-confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listFolders).toHaveBeenCalledTimes(2)
+  })
+})
+
+// @opened 聚焦断言须挂载到 document.body（jsdom 对游离元素 focus 不生效，
+// 见 docs/spec/e2e-testing.md §13 与 FolderTree.spec.js:216-232）。
+describe('WebLinkCachePanel 五个应用内弹窗 @opened 自动聚焦', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.list.mockResolvedValue(sampleLinks)
+    mocks.listFolders.mockResolvedValue([])
+    mocks.createFolder.mockResolvedValue([])
+    mocks.deleteFolder.mockResolvedValue([])
+    mocks.favorites.mockResolvedValue([])
+    mocks.add.mockResolvedValue(makeLink())
+    mocks.update.mockResolvedValue(makeLink())
+    mocks.remove.mockResolvedValue(undefined)
+    mocks.recordOpen.mockResolvedValue(makeLink())
+    mocks.addFromText.mockResolvedValue({ added: 0, skipped: [], failed: [] })
+    mocks.moveFolder.mockResolvedValue({ moved: 0, skipped: [] })
+    mocks.exportFile.mockResolvedValue(null)
+    mocks.importFile.mockResolvedValue({ added: 1, skipped: [], failed: [] })
+    mocks.confirm.mockResolvedValue(true)
+  })
+
+  afterEach(() => { document.body.innerHTML = '' })
+
+  const mountAttached = () => mountPanel({ attachTo: document.body })
+  const waitOpened = async () => {
+    await flushPromises()
+    for (let i = 0; i < 5; i++) await nextTick()
+  }
+
+  it('新增 / 编辑弹窗焦点落在第一个可编辑控件（标题）', async () => {
+    const wrapper = await mountAttached()
+    await wrapper.find('[data-action="create"]').trigger('click')
+    await waitOpened()
+    expect(document.activeElement).toBe(wrapper.find('.stub-dialog [data-field="title"]').element)
+  })
+
+  it('批量导入弹窗焦点落在 textarea', async () => {
+    const wrapper = await mountAttached()
+    await wrapper.find('[data-action="import"]').trigger('click')
+    await waitOpened()
+    expect(document.activeElement).toBe(wrapper.find('.stub-dialog [data-field="import-text"]').element)
+  })
+
+  it('目录改键弹窗焦点落在原路径输入框', async () => {
+    const wrapper = await mountAttached()
+    await wrapper.find('[data-action="move-folder"]').trigger('click')
+    await waitOpened()
+    expect(document.activeElement).toBe(wrapper.find('.stub-dialog [data-field="move-old"]').element)
+  })
+
+  it('新建目录弹窗焦点落在目录路径输入框', async () => {
+    const wrapper = await mountAttached()
+    await wrapper.find('[data-action="create-folder"]').trigger('click')
+    await waitOpened()
+    expect(document.activeElement).toBe(wrapper.find('.stub-dialog [data-field="create-folder-path"]').element)
+  })
+
+  it('JSON 导入结果弹窗无可编辑控件，焦点落在「关闭」按钮', async () => {
+    const wrapper = await mountAttached()
+    await wrapper.find('[data-action="import-json"]').trigger('click')
+    await waitOpened()
+    expect(document.activeElement).toBe(wrapper.find('.stub-dialog [data-action="file-result-close"]').element)
+  })
 })
 
 // 展开面按 docs/spec/el-tree-expand-state.md §3：凡断言展开/收起/回放行为，
@@ -571,6 +833,7 @@ describe('WebLinkCachePanel 虚拟目录树展开面（真实 el-tree）', () =>
       makeLink({ id: 'a3', path: 'archive' })
     ])
     mocks.favorites.mockResolvedValue([])
+    mocks.listFolders.mockResolvedValue([])
   })
 
   const mountRealTree = async () => {
@@ -580,6 +843,7 @@ describe('WebLinkCachePanel 虚拟目录树展开面（真实 el-tree）', () =>
         stubs: {
           'el-dialog': { template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>', props: ['modelValue'] },
           'el-input': ElInputStub,
+          'el-autocomplete': ElAutocompleteStub,
           'el-button': stubs['el-button'],
           'el-checkbox': stubs['el-checkbox'],
           'el-icon': stubs['el-icon']

@@ -6,7 +6,9 @@
  * 2. 虚拟目录树派生 / 计数 / 筛选 / 路径归一纯函数（PR3 前置裁决 4/6）。
  *
  * 目录形态是「路径字符串归属」：每条网址的 Path 是所在目录键（正斜杠分段、
- * 空串 = 虚拟根），目录节点不落库，由 Path 集合在前端派生。
+ * 空串 = 虚拟根）。目录节点有两个来源——网址 Path 集合与后端显式创建的
+ * folders 清单（空目录也可长期保留）；二者求并集后统一交给 buildTree 派生，
+ * 计数徽标仍只数网址（D1/D4）。
  */
 import { BrowserOpenURL } from '../../wailsjs/runtime/runtime'
 import { buildTree } from './branchFileTree'
@@ -37,8 +39,19 @@ const FOLDER_LEAF = '\u0000weblink-leaf'
 /** 归一单条网址的目录键（防御后端历史脏数据；后端落盘前已做同口径归一）。 */
 const normalizedFolderPath = (path) => String(path || '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
 
-/** 大小写不敏感比较：对齐后端 webLinkPathPrefixMatch 的 strings.EqualFold。 */
-const equalFoldPath = (a, b) => a.toLowerCase() === b.toLowerCase()
+/**
+ * 目录路径大小写不敏感全等比较单点（与后端 strings.EqualFold 同口径）。
+ *
+ * 导出供组件删除守卫判定「目录是否在显式清单内」复用，禁在组件内另写
+ * toLowerCase 全等比较；内部 webLinkPathBoundaryMatch 与删除守卫同源。
+ * 非字符串入参统一转字符串，避免手改脏数据触发运行时异常。
+ *
+ * @param {unknown} a 路径一
+ * @param {unknown} b 路径二
+ * @returns {boolean} 忽略大小写后是否全等
+ */
+export const webLinkPathEqualFold = (a, b) =>
+  String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase()
 
 /**
  * 目录前缀边界匹配单点（PRD 第 16 节裁决 3）。
@@ -59,27 +72,30 @@ export function webLinkPathBoundaryMatch(relPath, folderPath) {
   const prefix = normalizedFolderPath(folderPath)
   if (!prefix) return true
   const rel = normalizedFolderPath(relPath)
-  if (equalFoldPath(rel, prefix)) return true
+  if (webLinkPathEqualFold(rel, prefix)) return true
   return rel.length > prefix.length
     && rel[prefix.length] === '/'
-    && equalFoldPath(rel.slice(0, prefix.length), prefix)
+    && webLinkPathEqualFold(rel.slice(0, prefix.length), prefix)
 }
 
 /**
- * 由网址 Path 集合派生虚拟目录节点树（不含固定虚拟根「全部网址」）。
+ * 由「网址 Path 集合 ∪ 显式目录清单」派生虚拟目录节点树（不含固定虚拟根「全部网址」）。
  *
  * 复用 branchFileTree.buildTree 单点（扁平 path 列表 → 目录树），递归滤掉伪
- * 文件叶节点，只留目录节点 {path, name, children}；空目录不可见（无网址即无
- * 路径段），与调研结论一致。
+ * 文件叶节点，只留目录节点 {path, name, children}。folders 来自后端
+ * ListWebLinkFolders（已归一），与网址 Path 归一后求并集，多级路径的中间层级
+ * 由 buildTree 自然派生；显式空目录因此可见。folders 缺省时与旧调用形态等价。
  *
  * @param {Array<{path?: string}>} links 网址清单
+ * @param {string[]} [folders] 显式创建的目录清单
  * @returns {Array<{path: string, name: string, children: Array}>} 目录节点数组
  */
-export function buildWebLinkFolderTree(links) {
-  const files = (links || []).map(link => {
-    const dir = normalizedFolderPath(link?.path)
-    return { path: dir ? `${dir}/${FOLDER_LEAF}` : FOLDER_LEAF }
-  })
+export function buildWebLinkFolderTree(links, folders = []) {
+  const dirs = (links || []).map(link => normalizedFolderPath(link?.path))
+  for (const folder of Array.isArray(folders) ? folders : []) {
+    dirs.push(normalizedFolderPath(folder))
+  }
+  const files = dirs.map(dir => ({ path: dir ? `${dir}/${FOLDER_LEAF}` : FOLDER_LEAF }))
   const stripLeaves = (nodes) => (nodes || [])
     .filter(node => node.dir)
     .map(node => ({
@@ -88,6 +104,27 @@ export function buildWebLinkFolderTree(links) {
       children: stripLeaves(node.children)
     }))
   return stripLeaves(buildTree(files))
+}
+
+/**
+ * 收集目录树全部路径（深度优先，不含固定虚拟根 ''）。
+ *
+ * 单点供两处消费：el-autocomplete 的目录候选列表与 el-tree 首次加载 / 重建的
+ * 全展开面；两处必须同源于合并后的目录树，否则候选与展开面口径漂移。
+ *
+ * @param {Array<{path: string, children?: Array}>} nodes 目录节点数组
+ * @returns {string[]} 形如 ['工作', '工作/项目', '工作/项目/文档']
+ */
+export function collectWebLinkFolderPaths(nodes) {
+  const paths = []
+  const walk = (list) => {
+    for (const node of list || []) {
+      if (node?.path) paths.push(node.path)
+      walk(node.children)
+    }
+  }
+  walk(nodes)
+  return paths
 }
 
 /**

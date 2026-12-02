@@ -59,15 +59,18 @@
     </div>
 
     <div class="web-link-body">
-      <!-- 左侧虚拟目录树：由 ListWebLinks 返回的 Path 集合经 buildWebLinkFolderTree
-           派生，固定虚拟根「全部网址」path=''（裁决 4）。本轮支持浏览/选中/筛选
-           与工具栏「改键」入口（PR4），不做目录删除 / 拖拽排序 / 预建空目录。 -->
+      <!-- 左侧虚拟目录树：由 ListWebLinks 的 Path 集合 ∪ ListWebLinkFolders 的
+           显式目录清单经 buildWebLinkFolderTree 派生，固定虚拟根「全部网址」path=''。
+           支持浏览/选中/筛选、新建与删除显式空目录、工具栏「改键」入口；不做
+           目录拖拽排序与删除非空目录的级联语义。 -->
       <aside class="folder-sidebar">
         <div class="folder-sidebar-head">
           <span class="folder-sidebar-title">目录</span>
           <div class="folder-sidebar-actions">
             <button type="button" data-action="expand-all" @click="expandAllFolders">全部展开</button>
             <button type="button" data-action="collapse-all" @click="collapseAllFolders">全部收起</button>
+            <button type="button" data-action="create-folder" @click="openCreateFolder">新建目录</button>
+            <button type="button" data-action="delete-folder" @click="deleteSelectedFolder">删除目录</button>
             <button type="button" data-action="move-folder" @click="openMoveFolder">改键</button>
           </div>
         </div>
@@ -99,7 +102,7 @@
               </span>
             </template>
           </el-tree>
-          <div v-if="!folderNodes.length" class="folder-tree-hint">暂无目录，新增网址时填写目录路径即可分组</div>
+          <div v-if="!folderNodes.length" class="folder-tree-hint">暂无目录，点击「新建目录」或新增网址时填写目录路径即可分组</div>
         </div>
       </aside>
 
@@ -159,21 +162,30 @@
 
     <!-- 新增 / 编辑弹窗：URL 非法与重复由后端 E_WEB_LINK_* 错误码经 handleError
          分流，前端只做错误展示、不自行判重（PR1 裁决 4）。Path 写入前经
-         normalizeWebLinkPathInput 归一，非法即时提示且不提交。 -->
+         normalizeWebLinkPathInput 归一，非法即时提示且不提交。目录路径走
+         el-autocomplete（D7）：输入即写 v-model，手输新路径不会静默丢值。 -->
     <el-dialog
       v-model="editorVisible"
       :title="editingId ? '编辑网址' : '新增网址'"
       width="min(640px, 80vw)"
       append-to-body
       :close-on-click-modal="false"
+      @opened="focusDialogFirst(titleInputRef)"
     >
       <div class="editor-form">
         <label class="form-label" for="web-link-title">标题</label>
-        <el-input v-model="draft.title" data-field="title" placeholder="可留空，后端自动使用网址" />
+        <el-input ref="titleInputRef" v-model="draft.title" data-field="title" placeholder="可留空，后端自动使用网址" />
         <label class="form-label" for="web-link-url">网址</label>
         <el-input v-model="draft.url" data-field="url" placeholder="https://example.com/docs" />
         <label class="form-label" for="web-link-path">目录路径</label>
-        <el-input v-model="draft.path" data-field="path" placeholder="如 dev/docs，留空表示根目录" />
+        <el-autocomplete
+          v-model="draft.path"
+          :fetch-suggestions="fetchFolderSuggestions"
+          data-field="path"
+          placeholder="可选择已有目录，也可手输 工作/项目/文档，留空表示根目录"
+          @select="onFolderPathSelect"
+        />
+        <div class="import-hint">候选来自合并后的目录树；手输的新路径只归属当前网址，不会生成显式空目录。</div>
         <label class="form-label" for="web-link-tags">标签</label>
         <el-input v-model="draft.tags" data-field="tags" placeholder="用逗号分隔，如 文档, 后端" />
         <label class="form-label" for="web-link-note">备注</label>
@@ -198,11 +210,13 @@
       width="min(720px, 86vw)"
       append-to-body
       :close-on-click-modal="false"
+      @opened="focusDialogFirst(importTextRef)"
     >
       <div class="import-format" v-pre>每行一条：网址 | 标题 | 标签1,标签2 | 目录路径</div>
       <div class="import-example" v-pre>示例：https://example.com/docs | 接口文档 | #文档,后端 | dev/docs</div>
       <div class="import-hint">也可只填网址（最简形态），标题 / 标签 / 目录可省略；标签可带 # 前缀；空行跳过。重复网址与非 http(s) 输入会分别计入跳过、失败明细。</div>
       <el-input
+        ref="importTextRef"
         v-model="importText"
         type="textarea"
         :rows="10"
@@ -235,10 +249,11 @@
       width="min(560px, 80vw)"
       append-to-body
       :close-on-click-modal="false"
+      @opened="focusDialogFirst(moveOldInputRef)"
     >
       <div class="editor-form">
         <label class="form-label">原路径</label>
-        <el-input v-model="moveDraft.oldPath" data-field="move-old" placeholder="选中目录自动带入，也可手填，如 dev/docs" />
+        <el-input ref="moveOldInputRef" v-model="moveDraft.oldPath" data-field="move-old" placeholder="选中目录自动带入，也可手填，如 dev/docs" />
         <label class="form-label">新路径</label>
         <el-input v-model="moveDraft.newPath" data-field="move-new" placeholder="留空表示移到根目录" />
         <div class="import-hint">重命名改末段、移动改父路径；新路径不能等于原路径或位于其子树内；目标已存在时允许合并，同网址保留目标侧原记录并跳过源侧。</div>
@@ -257,14 +272,42 @@
       </template>
     </el-dialog>
 
+    <!-- 新建目录：显式目录清单的唯一写入入口（D4）。路径支持 '/' 多级，
+         中间层级由目录树自然派生；创建成功后选中并展开新路径。 -->
+    <el-dialog
+      v-model="createFolderVisible"
+      title="新建目录"
+      width="min(480px, 80vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      @opened="focusDialogFirst(createFolderInputRef)"
+    >
+      <div class="editor-form">
+        <label class="form-label">目录路径</label>
+        <el-input
+          ref="createFolderInputRef"
+          v-model="createFolderDraft.path"
+          data-field="create-folder-path"
+          placeholder="如 工作/项目/文档，支持 / 多级"
+        />
+        <div class="import-hint">中间层级自动出现，刷新面板或重启应用后仍可见；新增网址时手输的路径只影响该网址归属，不会生成显式空目录。</div>
+      </div>
+      <template #footer>
+        <el-button data-action="create-folder-cancel" @click="createFolderVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creatingFolder" data-action="create-folder-confirm" @click="submitCreateFolder">创建</el-button>
+      </template>
+    </el-dialog>
+
     <!-- JSON 导入结果：Added / Skipped / Failed 明细。整批校验失败（E_WEB_LINK_
-         IMPORT_INVALID）与文件读取失败由 handleError 分流，不进本弹窗。 -->
+         IMPORT_INVALID）与文件读取失败由 handleError 分流，不进本弹窗。
+         结果类弹窗无可编辑控件，@opened 后聚焦「关闭」按钮（D5）。 -->
     <el-dialog
       v-model="fileResultVisible"
       title="JSON 导入结果"
       width="min(640px, 82vw)"
       append-to-body
       :close-on-click-modal="false"
+      @opened="focusDialogFirst(fileResultCloseRef)"
     >
       <div v-if="fileResult" class="import-result">
         <div class="import-summary">
@@ -276,7 +319,7 @@
         <div v-for="(item, idx) in fileResult.failed" :key="`ff-${idx}`" class="import-detail import-detail--failed">失败：{{ item }}</div>
       </div>
       <template #footer>
-        <el-button data-action="file-result-close" @click="fileResultVisible = false">关闭</el-button>
+        <el-button ref="fileResultCloseRef" data-action="file-result-close" @click="fileResultVisible = false">关闭</el-button>
       </template>
     </el-dialog>
   </div>
@@ -290,6 +333,9 @@ import { Link, Plus, Upload } from '@element-plus/icons-vue'
 // transport/index.js 只做浏览器通道代理安装，并非业务封装层。
 import {
   ListWebLinks,
+  ListWebLinkFolders,
+  CreateWebLinkFolder,
+  DeleteWebLinkFolder,
   ListFavoriteWebLinks,
   AddWebLink,
   UpdateWebLink,
@@ -299,12 +345,15 @@ import {
   MoveWebLinkFolder
 } from '../../wailsjs/go/main/App'
 import { ErrorCode, handleError } from '../utils/error'
+import { focusDialogFirst } from '../utils/focusInput'
 import { exportWebLinks, importWebLinks } from '../utils/webLinkFile'
 import {
   openWebLink,
   buildWebLinkFolderTree,
+  collectWebLinkFolderPaths,
   buildWebLinkFolderCountMap,
   webLinkPathBoundaryMatch,
+  webLinkPathEqualFold,
   filterWebLinks,
   normalizeWebLinkPathInput,
   parseWebLinkTags
@@ -312,6 +361,9 @@ import {
 
 const links = ref([])
 const favorites = ref([])
+// 显式目录清单（后端 data/web_links.json 的 folders 字段）是目录的第二个来源；
+// 只有「新建目录」写入，刷新 / 重启后仍可见（D1/D4）。
+const folders = ref([])
 const loading = ref(false)
 const keyword = ref('')
 // 默认「全部」：不隐藏任何记录（新增/归档后条目仍可见）。三档筛选语义由
@@ -324,13 +376,38 @@ const statusOptions = [
   { id: 'archived', label: '归档' }
 ]
 
-const folderNodes = computed(() => buildWebLinkFolderTree(links.value))
+// 5 个应用内 el-dialog 的 @opened 聚焦目标（D5）：前四个是第一个可编辑控件，
+// 结果类弹窗无可编辑控件，聚焦「关闭」按钮。ElMessageBox.confirm 由 EP 自身
+// 接管，不注入焦点。
+const titleInputRef = ref(null)
+const importTextRef = ref(null)
+const moveOldInputRef = ref(null)
+const createFolderInputRef = ref(null)
+const fileResultCloseRef = ref(null)
+
+const folderNodes = computed(() => buildWebLinkFolderTree(links.value, folders.value))
 const folderCountMap = computed(() => buildWebLinkFolderCountMap(links.value))
+// 候选路径与首次展开面同源于合并后的目录树，禁另造一份路径清单（D7）。
+const folderPathOptions = computed(() => collectWebLinkFolderPaths(folderNodes.value))
 const treeData = computed(() => [
   { path: '', name: '全部网址', children: folderNodes.value }
 ])
 const treeProps = { label: 'name', children: 'children' }
 const badgeOf = (data) => folderCountMap.value[data?.path ?? ''] || 0
+
+// el-autocomplete 的 fetch-suggestions 回调：候选为 [{value: path}]，不含虚拟根
+// 空串（根目录由 placeholder 与「留空」语义承载）。输入即写 v-model，选中回调
+// 再显式同步一次，避免不同 EP 版本 select 与 modelValue 次序差异。
+const fetchFolderSuggestions = (query, cb) => {
+  const kw = String(query ?? '').trim().toLowerCase()
+  const matched = kw
+    ? folderPathOptions.value.filter(path => path.toLowerCase().includes(kw))
+    : folderPathOptions.value.slice()
+  cb(matched.map(value => ({ value })))
+}
+const onFolderPathSelect = (item) => {
+  draft.value.path = item?.value ?? ''
+}
 
 const filteredLinks = computed(() => filterWebLinks(links.value, {
   keyword: keyword.value,
@@ -344,13 +421,6 @@ const filteredLinks = computed(() => filterWebLinks(links.value, {
 const treeRef = ref(null)
 const expandedKeys = ref([''])
 let treeEverLoaded = false
-const collectAllPaths = (nodes, acc = []) => {
-  for (const node of nodes || []) {
-    acc.push(node.path)
-    collectAllPaths(node.children, acc)
-  }
-  return acc
-}
 watch(folderNodes, (nodes, prev) => {
   if (!nodes || nodes.length === 0) {
     if (prev && prev.length > 0) {
@@ -360,7 +430,7 @@ watch(folderNodes, (nodes, prev) => {
     return
   }
   if (!treeEverLoaded) {
-    expandedKeys.value = [''].concat(collectAllPaths(nodes))
+    expandedKeys.value = [''].concat(collectWebLinkFolderPaths(nodes))
     treeEverLoaded = true
   }
 }, { immediate: true })
@@ -414,15 +484,56 @@ const onNodeClick = (data) => {
   treeRef.value?.setCurrentKey?.(selectedFolder.value)
 }
 
+// 新建目录成功后选中并展开新路径：经 store.nodesMap 逐段展开祖先链，再统一走
+// syncExpandedKeysFromStore 单点回写「可达展开面」（禁直改 expandedKeys，
+// 见 docs/spec/el-tree-expand-state.md）。两个 nextTick 等目录树重建与 EP 回放。
+const revealFolderPath = async (path) => {
+  await nextTick()
+  await nextTick()
+  const nodesMap = treeRef.value?.store?.nodesMap
+  if (!nodesMap) return
+  if (nodesMap['']) nodesMap[''].expanded = true
+  const segments = String(path || '').split('/').filter(Boolean)
+  for (let i = 1; i <= segments.length; i++) {
+    const key = segments.slice(0, i).join('/')
+    if (nodesMap[key]) nodesMap[key].expanded = true
+  }
+  syncExpandedKeysFromStore()
+  selectedFolder.value = path
+  treeRef.value?.setCurrentKey?.(path)
+}
+
 // ---- 数据加载 ----
+// 三个 RPC 拆独立失败域（D9 审核修复第 5 项）：网址 / 常用网址各自成功即赋值，
+// 目录清单单独失败只上报且保留旧值（禁置空），互不牵连。Promise.allSettled 后
+// 逐个判 status 与 Array.isArray 守卫，避免一个接口失败拖垮整页。
+// 改键 / JSON 导入成功后复用 reloadAndRebuildFolders，目录清单随 load 一并刷新。
 const load = async () => {
   loading.value = true
   try {
-    const [list, fav] = await Promise.all([ListWebLinks(), ListFavoriteWebLinks()])
-    links.value = Array.isArray(list) ? list : []
-    favorites.value = Array.isArray(fav) ? fav : []
-  } catch (e) {
-    handleError('加载网址失败：', e)
+    // 每个调用都包进微任务：绑定缺失 / 同步抛错也变成该失败域的 rejected，
+    // 由 allSettled 逐个收口上报，不会外溢成未处理的 rejection。
+    const [listResult, favResult, folderResult] = await Promise.allSettled([
+      Promise.resolve().then(() => ListWebLinks()),
+      Promise.resolve().then(() => ListFavoriteWebLinks()),
+      Promise.resolve().then(() => ListWebLinkFolders())
+    ])
+    if (listResult.status === 'fulfilled') {
+      links.value = Array.isArray(listResult.value) ? listResult.value : []
+    } else {
+      handleError('加载网址失败：', listResult.reason)
+    }
+    if (favResult.status === 'fulfilled') {
+      favorites.value = Array.isArray(favResult.value) ? favResult.value : []
+    } else {
+      handleError('加载常用网址失败：', favResult.reason)
+    }
+    if (folderResult.status === 'fulfilled') {
+      folders.value = Array.isArray(folderResult.value) ? folderResult.value : []
+    } else {
+      // 目录清单加载失败时保留旧值：显式空目录仍在树上可见，不被误清空
+      handleError('加载目录清单失败：', folderResult.reason)
+    }
   } finally {
     loading.value = false
   }
@@ -595,6 +706,96 @@ const reloadAndRebuildFolders = async () => {
   treeRef.value?.setCurrentKey?.('')
   await nextTick()
   expandAllFolders()
+}
+
+// ---- 新建 / 删除显式目录（D1/D3/D4）----
+// 显式清单只由「新建目录」写入；新增/编辑网址手输的路径只影响该网址归属，
+// 不产生显式空目录。创建/删除后展开面统一经 store.nodesMap + sync 单点收口。
+const createFolderVisible = ref(false)
+const createFolderDraft = ref({ path: '' })
+const creatingFolder = ref(false)
+const openCreateFolder = () => {
+  createFolderDraft.value = { path: '' }
+  createFolderVisible.value = true
+}
+const submitCreateFolder = async () => {
+  if (creatingFolder.value) return
+  const normalized = normalizeWebLinkPathInput(createFolderDraft.value.path)
+  if (!normalized.ok) { ElMessage.warning(normalized.message); return }
+  if (!normalized.path) { ElMessage.warning('目录路径不能为空，请填写目录名'); return }
+  creatingFolder.value = true
+  try {
+    const next = await CreateWebLinkFolder(normalized.path)
+    // CreateWebLinkFolder 已返回更新后的完整清单，直接采用即可，禁再 load() 重拉
+    // 三个 RPC（D9 审核修复第 7 项）；revealFolderPath 等目录树重建后展开新路径。
+    folders.value = Array.isArray(next) ? next : []
+    createFolderVisible.value = false
+    await revealFolderPath(normalized.path)
+  } catch (e) {
+    handleError('新建目录失败：', e)
+  } finally {
+    creatingFolder.value = false
+  }
+}
+
+// 删除守卫：前端即时判定（虚拟根 / 非显式清单 / 该目录或任意子目录有网址），
+// 后端 DeleteFolder 另有二次校验；非空拒绝属 warning 级，不降级检查。
+// deletingFolder 防重与 creatingFolder 对称，覆盖 ElMessageBox.confirm 与 RPC
+// 两段异步窗口（D9 审核修复第 6 项）。
+const deletingFolder = ref(false)
+// 级联删除命中的显式子目录数（不含目标自身）：与后端 webLinkPathPrefixMatch
+// 同口径的 webLinkPathBoundaryMatch 判定，供确认文案明示数量（D8 第 2 项）。
+const folderCascadeCount = (path) => folders.value.filter(folder =>
+  webLinkPathBoundaryMatch(folder, path) && !webLinkPathEqualFold(folder, path)
+).length
+const deleteSelectedFolder = async () => {
+  if (deletingFolder.value) return
+  const normalized = normalizeWebLinkPathInput(selectedFolder.value)
+  if (!normalized.ok) { ElMessage.warning(normalized.message); return }
+  if (!normalized.path) {
+    ElMessage.warning('虚拟根目录不可删除，请先选择目录')
+    return
+  }
+  const path = normalized.path
+  // 清单内判定复用 webLinkPathEqualFold 单点（与 Go strings.EqualFold 同语义），
+  // 禁组件内另写 toLowerCase 全等比较（D9 审核修复第 8 项）。
+  if (!folders.value.some(folder => webLinkPathEqualFold(folder, path))) {
+    ElMessage.warning('只能删除通过「新建目录」创建的目录')
+    return
+  }
+  if (links.value.some(link => webLinkPathBoundaryMatch(link?.path, path))) {
+    ElMessage.warning('该目录或其子目录下仍有网址，请先移走或删除网址再删除目录')
+    return
+  }
+  const cascadeCount = folderCascadeCount(path)
+  const confirmMessage = cascadeCount > 0
+    ? `确定删除空目录「${path}」吗？将一并删除 ${cascadeCount} 个显式子目录，删除后不再显示。`
+    : `确定删除空目录「${path}」吗？删除后该目录不再显示。`
+  deletingFolder.value = true
+  try {
+    try {
+      await ElMessageBox.confirm(confirmMessage, '删除目录', {
+        confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
+      })
+    } catch {
+      return // 用户取消，静默不弹错误
+    }
+    // DeleteWebLinkFolder 已返回更新后的完整清单，直接采用即可，禁再 load() 重拉
+    // 三个 RPC（D9 审核修复第 7 项）。
+    const beforeCount = folders.value.length
+    const next = await DeleteWebLinkFolder(path)
+    folders.value = Array.isArray(next) ? next : []
+    const removedCount = Math.max(0, beforeCount - folders.value.length)
+    ElMessage.success(`已删除 ${removedCount} 个显式目录`)
+    selectedFolder.value = ''
+    treeRef.value?.setCurrentKey?.('')
+    await nextTick()
+    syncExpandedKeysFromStore()
+  } catch (e) {
+    handleError('删除目录失败：', e)
+  } finally {
+    deletingFolder.value = false
+  }
 }
 
 const moveVisible = ref(false)
@@ -849,6 +1050,8 @@ const importJson = async () => {
 
 .folder-sidebar-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--spacing-xs);
 }
 

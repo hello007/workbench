@@ -1,7 +1,7 @@
 // focusInput.js 输入聚焦与快捷键判定测试
 // 覆盖：原生元素、ElInput 实例代理、stub 根元素回退、光标末尾、滚动到底、保存组合键矩阵
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { focusInputAtEnd, isSaveShortcut, resolveInputElement } from '../focusInput'
+import { focusInputAtEnd, focusDialogFirst, isSaveShortcut, resolveInputElement, resolveButtonElement } from '../focusInput'
 
 const createTextarea = (value = '') => {
   const el = document.createElement('textarea')
@@ -43,6 +43,17 @@ describe('resolveInputElement', () => {
   it('空值与非输入元素返回 null', () => {
     expect(resolveInputElement(null)).toBeNull()
     expect(resolveInputElement(document.createElement('div'))).toBeNull()
+  })
+
+  it('按钮解析与输入解析共用根元素单点：原生按钮与组件实例均可解析', () => {
+    const button = document.createElement('button')
+    expect(resolveButtonElement(button)).toBe(button)
+    expect(resolveButtonElement({ $el: button })).toBe(button)
+    const wrapper = document.createElement('div')
+    wrapper.appendChild(button)
+    expect(resolveButtonElement({ $el: wrapper })).toBe(button)
+    expect(resolveButtonElement(null)).toBeNull()
+    expect(resolveButtonElement({})).toBeNull()
   })
 })
 
@@ -110,5 +121,77 @@ describe('isSaveShortcut', () => {
   it('输入法组合中不命中', () => {
     expect(isSaveShortcut(event({ ctrlKey: true, isComposing: true }))).toBe(false)
     expect(isSaveShortcut(event({ ctrlKey: true, keyCode: 229 }))).toBe(false)
+  })
+})
+
+// el-dialog 统一聚焦单点：@opened 回调内 nextTick 后聚焦（EP focus-trap 时点）
+describe('focusDialogFirst', () => {
+  const createButton = () => {
+    const el = document.createElement('button')
+    el.textContent = '关闭'
+    document.body.appendChild(el)
+    return el
+  }
+
+  it('返回 Promise，调用当下不聚焦、nextTick 后才聚焦（@opened 时点语义）', async () => {
+    const input = createTextarea('已有内容')
+    const pending = focusDialogFirst(input)
+    expect(pending).toBeInstanceOf(Promise)
+    expect(document.activeElement).not.toBe(input)
+    await expect(pending).resolves.toBe(true)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('可编辑控件走 focusInputAtEnd：聚焦并把光标放到文本末尾', async () => {
+    const textarea = createTextarea('abc')
+    textarea.setSelectionRange(0, 0)
+    expect(await focusDialogFirst(textarea)).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.selectionStart).toBe(3)
+    expect(textarea.selectionEnd).toBe(3)
+  })
+
+  it('ElInput 实例（textarea 代理）同样走 focusInputAtEnd', async () => {
+    const textarea = createTextarea('xyz')
+    textarea.setSelectionRange(0, 0)
+    expect(await focusDialogFirst({ textarea })).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.selectionStart).toBe(3)
+  })
+
+  it('同一目标只解析一次：复用已解析元素聚焦，不二次读取根元素', async () => {
+    const wrapper = document.createElement('div')
+    const textarea = createTextarea('abc')
+    wrapper.appendChild(textarea)
+    document.body.appendChild(wrapper)
+    textarea.setSelectionRange(0, 0)
+    let reads = 0
+    const target = {}
+    Object.defineProperty(target, '$el', {
+      get() {
+        reads += 1
+        return wrapper
+      }
+    })
+    expect(await focusDialogFirst(target)).toBe(true)
+    expect(reads).toBe(1)
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.selectionStart).toBe(3)
+  })
+
+  it('结果弹窗的「关闭」按钮走原生 focus（原生元素与组件实例两种形态）', async () => {
+    const nativeButton = createButton()
+    expect(await focusDialogFirst(nativeButton)).toBe(true)
+    expect(document.activeElement).toBe(nativeButton)
+
+    const stubButton = createButton()
+    expect(await focusDialogFirst({ $el: stubButton })).toBe(true)
+    expect(document.activeElement).toBe(stubButton)
+  })
+
+  it('找不到可聚焦元素时返回 false 且不抛错', async () => {
+    await expect(focusDialogFirst(null)).resolves.toBe(false)
+    await expect(focusDialogFirst({})).resolves.toBe(false)
+    await expect(focusDialogFirst(document.createElement('div'))).resolves.toBe(false)
   })
 })
