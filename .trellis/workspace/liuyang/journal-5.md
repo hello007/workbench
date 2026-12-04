@@ -1537,3 +1537,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 274: 网址卡片标签并入标题行
+
+**Date**: 2026-12-04
+**Task**: 网址卡片标签并入标题行
+**Branch**: `master`
+
+### Summary
+
+网址缓存卡片标签由元信息行上移到标题行，位于标题之后；备注改为非空时独占第三行，单行截断保留 tooltip；link-head 增加 overflow hidden 防标签过多撑破卡片。有标签无备注条目稳定两行（约 64px）。单测 51 通过，web-link-cache E2E 16 通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `501061d4` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
