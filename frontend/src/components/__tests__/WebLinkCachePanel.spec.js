@@ -227,6 +227,8 @@ describe('WebLinkCachePanel', () => {
     expect(row.find('.link-path').exists()).toBe(false)
     expect(row.find('.link-note').text()).toBe('待评审')
     expect(row.findAll('.link-tag').map(t => t.text())).toEqual(['后端', '文档'])
+    // 标签已并入标题行，不再单独占一行
+    expect(row.find('.link-head').findAll('.link-tag')).toHaveLength(2)
     expect(row.find('.link-open-count').text()).toContain('0')
     // 单行截断的字段均以 title 提供全文
     expect(row.find('.link-title').attributes('title')).toBe('接口文档')
@@ -260,13 +262,14 @@ describe('WebLinkCachePanel', () => {
     expect(archivedRow.find('[data-action="archive"]').attributes('title')).toBe('取消归档')
   })
 
-  it('标签与备注均缺失时不渲染元信息行', async () => {
+  it('备注为空时不渲染备注行，标签不影响行数', async () => {
     mocks.list.mockResolvedValue([
-      makeLink({ id: 'l9', title: '无元信息', tags: [], note: '' })
+      makeLink({ id: 'l9', title: '无备注', tags: ['后端'], note: '' }),
+      makeLink({ id: 'l10', title: '有备注', tags: ['后端'], note: '补充说明' })
     ])
     const wrapper = await mountPanel()
-    const row = rowOf(wrapper, 'l9')
-    expect(row.find('.link-meta').exists()).toBe(false)
+    expect(rowOf(wrapper, 'l9').find('.link-note-row').exists()).toBe(false)
+    expect(rowOf(wrapper, 'l10').find('.link-note-row').exists()).toBe(true)
   })
 
   it('常用网址区展示后端固定置顶条目，空清单时给出明确空态文案', async () => {

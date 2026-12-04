@@ -137,6 +137,7 @@
         >
           <div class="link-head">
             <span class="link-title" :title="link.title || link.url">{{ link.title || link.url }}</span>
+            <span v-for="tag in link.tags || []" :key="tag" class="link-tag" :title="tag">{{ tag }}</span>
             <span v-if="link.read" class="link-flag">已读</span>
             <span v-if="link.archived" class="link-flag link-flag--archive">已归档</span>
             <span v-if="link.pinned" class="link-flag link-flag--pin">已固定</span>
@@ -189,9 +190,8 @@
               </el-button>
             </div>
           </div>
-          <div v-if="(link.tags && link.tags.length) || link.note" class="link-meta">
-            <span v-for="tag in link.tags || []" :key="tag" class="link-tag" :title="tag">{{ tag }}</span>
-            <span v-if="link.note" class="link-note" :title="link.note">{{ link.note }}</span>
+          <div v-if="link.note" class="link-note-row">
+            <span class="link-note" :title="link.note">{{ link.note }}</span>
           </div>
         </div>
       </div>
@@ -1204,6 +1204,7 @@ const importJson = async () => {
   align-items: center;
   gap: var(--spacing-xs);
   min-width: 0;
+  overflow: hidden;
   line-height: 20px;
 }
 
@@ -1264,10 +1265,7 @@ const importJson = async () => {
   color: var(--primary-color);
 }
 
-.link-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
+.link-note-row {
   min-width: 0;
   margin-top: 2px;
   overflow: hidden;
@@ -1285,8 +1283,7 @@ const importJson = async () => {
 }
 
 .link-note {
-  flex: 1 1 auto;
-  min-width: 0;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-secondary);
