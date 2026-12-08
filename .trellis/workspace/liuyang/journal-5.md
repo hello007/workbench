@@ -1570,3 +1570,41 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 275: ACP 子会话投影 P0 调研、设计与实现
+
+**Date**: 2026-12-08
+**Task**: ACP 子会话投影 P0 调研、设计与实现
+**Branch**: `master`
+
+### Summary
+
+完成 ACP 多 Agent 编排调研、P0 子会话投影与能力协商设计 PRD；实现纯运行时父子投影、eventSeq 补发帧判别、workState 五态与 stopReason、能力静态标注与前端分桶；经独立审查与复核修复 14 项问题；沉淀 ai-chat-service.md §11 code-spec 与 AGENTS.md 关键规则；全量门禁通过（全量 Go 单测一次既有 flaky 复跑通过）。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fc3c554d` | (see git log) |
+| `31fb82ce` | (see git log) |
+| `7257a470` | (see git log) |
+| `71b0040a` | (see git log) |
+| `28fe21b2` | (see git log) |
+| `bd577873` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
