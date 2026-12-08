@@ -834,6 +834,35 @@ describe('AiChatPanel.vue', () => {
       expect(wrapper.find('.chat-send-btn').exists()).toBe(true)
     })
 
+    it('子会话归属标签与 unknown 恢复占位：补发帧不推进状态，标签与回复保留', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      wrapper.vm.$.setupState.inputText = '测试子会话'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+
+      // 事件实际归属会话与父会话不同 → 流式气泡显示来源标签（P0 运行时投影）
+      eventHandlers['chat-task:output']({
+        taskId: 'chattask-1', chatSessionId: 'chatsession-new',
+        sessionId: 'child-session-1', workState: 'running', text: '子会话回复'
+      })
+      await flushPromises()
+      expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-session-1')
+      expect(wrapper.find('.chat-msg-bubble.is-streaming').text()).toContain('子会话回复')
+
+      // 恢复查无 → unknown 不清态；补发的 started/output 被守卫忽略
+      ListChatActiveTasks.mockResolvedValueOnce([])
+      await wrapper.vm.$.setupState.aiChatStore.restoreChatTaskState()
+      await flushPromises()
+      expect(wrapper.find('.chat-unknown-hint').exists()).toBe(true)
+      eventHandlers['chat-task:output']({ taskId: 'chattask-1', text: '补发增量' })
+      await flushPromises()
+      expect(wrapper.find('.chat-msg-bubble.is-streaming').text()).not.toContain('补发增量')
+      expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-session-1')
+    })
+
     it('markdown 链接点击被拦截：外链经 BrowserOpenURL 打开且不触发 webview 导航', async () => {
       GetChatSession.mockResolvedValueOnce({
         id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',

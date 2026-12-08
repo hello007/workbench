@@ -222,6 +222,7 @@ type ChatService struct {
 	sessions       map[string]*chatSessionRuntime // 常驻进程注册表（chatSessionID → 运行时）
 	turns          map[string]*chatTurnRuntime    // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
 	approvals      map[string]*chatApproval       // 待应答审批（requestID → 审批）
+	subagents      map[string]string              // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
 	procSem        chan struct{}                  // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
 	processFactory chatProcessFactory             // 子进程工厂（测试注入 fake）
 
@@ -240,6 +241,7 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		sessions:       make(map[string]*chatSessionRuntime),
 		turns:          make(map[string]*chatTurnRuntime),
 		approvals:      make(map[string]*chatApproval),
+		subagents:      make(map[string]string),
 		procSem:        make(chan struct{}, chatMaxConcurrent),
 		processFactory: newExecChatProcess,
 		idleTimeout:    chatIdleTimeout,
@@ -253,6 +255,95 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 // setProcessFactory 注入进程工厂（测试用，生产走构造默认值）。
 func (s *ChatService) setProcessFactory(f chatProcessFactory) {
 	s.processFactory = f
+}
+
+// ===== ACP 风格子会话投影（纯运行时态，不落盘）=====
+
+// chatWorkStateForTurn 把在途轮次映射为 ACP 风格工作态：有未决审批时优先
+// requires_action（等待用户响应），执行中 running，排队 waiting。轮次不存在
+// （查无/断线）返回 unknown——调用方据此保留占位而非重建历史运行态。
+// 审批表与轮次表同由 s.mu 保护，调用方须持锁。
+func chatWorkStateForTurn(rt *chatSessionRuntime, turn *chatTurnRuntime, approvals map[string]*chatApproval) string {
+	if turn == nil {
+		return model.ChatWorkStateUnknown
+	}
+	for _, ap := range approvals {
+		if ap.turnID == turn.id {
+			return model.ChatWorkStateRequiresAction
+		}
+	}
+	if rt != nil && rt.executing == turn {
+		return model.ChatWorkStateRunning
+	}
+	return model.ChatWorkStateWaiting
+}
+
+// chatStopReasonForWorkState 仅 idle 态输出停止原因，其余工作态恒空串。
+// 防止 unknown/requires_action 等态携带误导性的终态原因。
+func chatStopReasonForWorkState(workState, stopReason string) string {
+	if workState != model.ChatWorkStateIdle {
+		return ""
+	}
+	return stopReason
+}
+
+// announceSubagent 公告子会话，是父子映射的唯一写入口：一子一父、禁成环、
+// 重复公告幂等。首个公告必须先于任何带该子 sessionId 的事件——emitChatTaskEvent
+// 统一出口保证这一点。父取消仅级联「正在等待的子会话」的语义在 P1 接真实委派
+// 时落地，P0 只维护投影关系供事件消费方识别归属。
+func (s *ChatService) announceSubagent(parent, child string) {
+	if parent == "" || child == "" || parent == child {
+		return
+	}
+	s.mu.Lock()
+	if existing, ok := s.subagents[child]; ok {
+		s.mu.Unlock()
+		if existing == parent {
+			return // 幂等重公告不重复发事件
+		}
+		Logger().Warn("subagent parent conflict ignored", "child", child, "existing", existing, "parent", parent)
+		return
+	}
+	// 成环检测：沿 parent 链向上，若遇 child 则新边会闭合成环，拒绝公告。
+	for p := parent; p != ""; p = s.subagents[p] {
+		if p == child {
+			s.mu.Unlock()
+			Logger().Warn("subagent cycle rejected", "child", child, "parent", parent)
+			return
+		}
+	}
+	s.subagents[child] = parent
+	s.mu.Unlock()
+	// 公告载荷含 childSessionId/parentSessionId 与 sessionId 维度，事件归属为子会话。
+	s.emitCurrent("chat-task:subagent", map[string]any{
+		"taskId":          "",
+		"chatSessionId":   parent,
+		"sessionId":       child,
+		"childSessionId":  child,
+		"parentSessionId": parent,
+		"workState":       model.ChatWorkStateRunning,
+	})
+}
+
+// emitChatTaskEvent 是 chat-task:* 事件统一出口：保证子会话事件（sessionId
+// 与 chatSessionId 不同）首次到达前先发公告（ACP 公告先行契约），随后按原载荷
+// 投递。taskId / workState 已随 payload 携带，出口只依赖会话维度判定公告，
+// 不再另收同义参数（避免死参数与真相源分叉）。
+func (s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID, sessionID string) {
+	if sessionID != "" && sessionID != chatSessionID {
+		s.announceSubagent(chatSessionID, sessionID)
+	}
+	s.emitCurrent(name, payload)
+}
+
+// clearSubagentProjectionLocked 删除会话时清理其父子投影（调用方持 s.mu）。
+// 父或子任一命中即摘除，防已删会话残留幽灵父子关系。
+func (s *ChatService) clearSubagentProjectionLocked(sessionID string) {
+	for child, parent := range s.subagents {
+		if child == sessionID || parent == sessionID {
+			delete(s.subagents, child)
+		}
+	}
 }
 
 // ===== 存储路径 =====
@@ -429,6 +520,8 @@ func (s *ChatService) DeleteChatSession(sessionID string) error {
 	// 进程槽位归还由 pump 收尾统一处理）；进程不存在（从未对话/已空闲回收）时无操作。
 	// 先摘索引再杀进程：进程收尾的落盘路径会话已不可见，按 SessionNotFound 预期降级。
 	rt := s.sessions[sessionID]
+	// 会话删除时清理其父子投影（父或子任一命中），防已删会话残留幽灵关系。
+	s.clearSubagentProjectionLocked(sessionID)
 	s.mu.Unlock()
 	if rt != nil {
 		s.killSession(rt, "会话删除")
@@ -907,7 +1000,12 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 	rt.queue = append(rt.queue, turn)
 	s.turns[turn.id] = turn
 	s.mu.Unlock()
-	s.emitCurrent("chat-task:queued", map[string]any{"taskId": turn.id, "chatSessionId": chatSessionID})
+	s.emitChatTaskEvent("chat-task:queued", map[string]any{
+		"taskId":        turn.id,
+		"chatSessionId": chatSessionID,
+		"sessionId":     chatSessionID,
+		"workState":     model.ChatWorkStateWaiting,
+	}, chatSessionID, chatSessionID)
 
 	s.mu.Lock()
 	if rt.proc == nil {
@@ -940,9 +1038,11 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 				if t.id == turn.id {
 					continue
 				}
-				s.emitCurrent("chat-task:done", model.ChatTaskRunResult{
-					TaskID: t.id, ChatSessionID: t.chatSessionID, Error: failErr.Error(),
-				})
+				s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
+					TaskID: t.id, ChatSessionID: t.chatSessionID, SessionID: t.chatSessionID,
+					WorkState: model.ChatWorkStateIdle, Error: failErr.Error(),
+					StopReason: model.ChatStopReasonError,
+				}, t.chatSessionID, t.chatSessionID)
 			}
 			return "", failErr
 		}
@@ -993,12 +1093,15 @@ func (s *ChatService) CancelChatTask(taskID string) bool {
 		}
 		delete(s.turns, taskID)
 		s.mu.Unlock()
-		s.emitCurrent("chat-task:done", model.ChatTaskRunResult{
+		s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 			TaskID:        taskID,
 			ChatSessionID: turn.chatSessionID,
+			SessionID:     turn.chatSessionID,
+			WorkState:     model.ChatWorkStateIdle,
 			Canceled:      true,
 			Error:         "已取消（排队中）",
-		})
+			StopReason:    model.ChatStopReasonCancelled,
+		}, turn.chatSessionID, turn.chatSessionID)
 		return true
 	}
 	// 执行中：发 interrupt 中断当前轮（CLI 回执后 result 收尾）
@@ -1014,7 +1117,9 @@ func (s *ChatService) CancelChatTask(taskID string) bool {
 }
 
 // GetChatTaskState 查询对话轮次状态（前端恢复/轮询兜底用）。
-// 轮次不存在返回 nil（前端按终态处理）。
+// 轮次不存在返回 nil（兼容旧调用方）；断线恢复的 unknown 表达由前端在
+// ListChatActiveTasks 查无分支落地（不新增 App 方法，方法签名与 wailsjs 三处零变更）。
+// WorkState 为真相源：有未决审批时 requires_action，执行中 running，排队 waiting。
 func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1024,6 +1129,7 @@ func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 	}
 	rt := s.sessions[turn.chatSessionID]
 	executing := rt != nil && rt.executing == turn
+	workState := chatWorkStateForTurn(rt, turn, s.approvals)
 	return &model.ChatTaskState{
 		TaskID:          turn.id,
 		ChatSessionID:   turn.chatSessionID,
@@ -1032,6 +1138,8 @@ func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 		ClaudeSessionID: turn.claudeSessionID,
 		Reply:           turn.reply.String(),
 		StartedAt:       turn.startedAt.UnixMilli(),
+		WorkState:       workState,
+		// StopReason 仅在 idle 有效，在途表不会返回 idle，故恒空（零值）。
 	}
 }
 
@@ -1281,7 +1389,12 @@ func (s *ChatService) advanceSession(rt *chatSessionRuntime) error {
 	// started 放在写 stdin / 落盘用户消息之后（磁盘 IO 窗口），高负载下 pump 会
 	// 先发出 output，事件序列出现 queued -> output -> started 的倒序。语义上
 	// started 表示「本轮开始执行」（与排队态 queued 的分界），不承诺 stdin 已落盘。
-	s.emitCurrent("chat-task:started", map[string]any{"taskId": taskID, "chatSessionId": chatSessionID})
+	s.emitChatTaskEvent("chat-task:started", map[string]any{
+		"taskId":        taskID,
+		"chatSessionId": chatSessionID,
+		"sessionId":     chatSessionID,
+		"workState":     model.ChatWorkStateRunning,
+	}, chatSessionID, chatSessionID)
 
 	if err := writeChatStdinLine(stdin, chatUserStdinLine(claudeText)); err != nil {
 		// stdin 写入失败视为进程已死：该轮失败收尾（done 事件），错误同步返回给调用方，
@@ -1437,11 +1550,13 @@ func (s *ChatService) handleTurnText(rt *chatSessionRuntime, text string) {
 	turn.reply.WriteString(text)
 	taskID, chatSessionID := turn.id, turn.chatSessionID
 	s.mu.Unlock()
-	s.emitCurrent("chat-task:output", map[string]any{
+	s.emitChatTaskEvent("chat-task:output", map[string]any{
 		"taskId":        taskID,
 		"chatSessionId": chatSessionID,
+		"sessionId":     chatSessionID,
+		"workState":     model.ChatWorkStateRunning,
 		"text":          text,
-	})
+	}, chatSessionID, chatSessionID)
 }
 
 // handleTurnThinking 推送模型思考增量到当前执行轮（chat-task:output 带
@@ -1460,12 +1575,14 @@ func (s *ChatService) handleTurnThinking(rt *chatSessionRuntime, text string) {
 	}
 	taskID, chatSessionID := turn.id, turn.chatSessionID
 	s.mu.Unlock()
-	s.emitCurrent("chat-task:output", map[string]any{
+	s.emitChatTaskEvent("chat-task:output", map[string]any{
 		"taskId":        taskID,
 		"chatSessionId": chatSessionID,
+		"sessionId":     chatSessionID,
+		"workState":     model.ChatWorkStateRunning,
 		"text":          text,
 		"thinking":      true,
-	})
+	}, chatSessionID, chatSessionID)
 }
 
 // registerApproval 注册工具授权审批并推送前端弹窗事件（chat-approval:request）。
@@ -1528,6 +1645,8 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 	result := model.ChatTaskRunResult{
 		TaskID:          turnID,
 		ChatSessionID:   chatSessionID,
+		SessionID:       chatSessionID,
+		WorkState:       model.ChatWorkStateIdle,
 		ClaudeSessionID: claudeSessionID,
 		Reply:           reply,
 		ContextTokens:   contextTokens,
@@ -1557,6 +1676,17 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 			result.Error += "输出流读取中断: " + scanErr.Error()
 		}
 	}
+	// 终态停止原因：与错误优先级同源判定（取消 > 有错误 > 正常结束），
+	// 再经 chatStopReasonForWorkState 约束「仅 idle 有效」，防未来载荷改造
+	// 把终态原因带进非 idle 工作态。
+	if result.Canceled {
+		result.StopReason = model.ChatStopReasonCancelled
+	} else if result.Error != "" {
+		result.StopReason = model.ChatStopReasonError
+	} else {
+		result.StopReason = model.ChatStopReasonEndTurn
+	}
+	result.StopReason = chatStopReasonForWorkState(result.WorkState, result.StopReason)
 	s.persistTurnResult(chatSessionID, claudeSessionID, turnID, reply, contextTokens)
 
 	s.mu.Lock()
@@ -1565,7 +1695,7 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 	// 该轮未决审批自动拒绝（轮已结束，CLI 侧解除阻塞，前端撤弹窗）
 	s.settleApprovals(chatSessionID, turnID, "该轮对话已结束，审批请求已失效")
 
-	s.emitCurrent("chat-task:done", result)
+	s.emitChatTaskEvent("chat-task:done", result, chatSessionID, chatSessionID)
 }
 
 // finishAbnormalTurn stdin 写入失败（进程已死）时执行轮尚未真正开始的失败收尾：
@@ -1586,11 +1716,14 @@ func (s *ChatService) finishAbnormalTurn(rt *chatSessionRuntime, turn *chatTurnR
 	}
 	delete(s.turns, turn.id)
 	s.mu.Unlock()
-	s.emitCurrent("chat-task:done", model.ChatTaskRunResult{
+	s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 		TaskID:        turn.id,
 		ChatSessionID: turn.chatSessionID,
+		SessionID:     turn.chatSessionID,
+		WorkState:     model.ChatWorkStateIdle,
 		Error:         err.Error(),
-	})
+		StopReason:    model.ChatStopReasonError,
+	}, turn.chatSessionID, turn.chatSessionID)
 }
 
 // persistTurnResult 落盘本轮结果（锁外：appendMessages/updateSessionMeta 内部
@@ -1678,11 +1811,14 @@ func (s *ChatService) sessionProcessExit(rt *chatSessionRuntime) {
 	s.mu.Unlock()
 
 	for _, t := range queued {
-		s.emitCurrent("chat-task:done", model.ChatTaskRunResult{
+		s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 			TaskID:        t.id,
 			ChatSessionID: t.chatSessionID,
+			SessionID:     t.chatSessionID,
+			WorkState:     model.ChatWorkStateIdle,
 			Error:         "对话进程已退出，排队任务未执行",
-		})
+			StopReason:    model.ChatStopReasonError,
+		}, t.chatSessionID, t.chatSessionID)
 	}
 	s.settleApprovals(rt.chatSessionID, "", "对话进程已退出，审批请求已失效")
 	if cancel != nil {

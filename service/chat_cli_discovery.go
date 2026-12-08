@@ -23,7 +23,21 @@ var chatCliKnownNames = []string{
 	"opencode",
 }
 
-// DiscoverChatClis 扫描 PATH 上的已知 AI CLI 候选，返回 {name, path} 列表。
+// chatCliCapabilitiesFor 按已知 CLI 名静态标注能力（ACP 风格能力协商的本地投影）。
+// 能力声明只表达「本仓已验证可承载的语义」，非兼容 CLI 一律 false——前端按能力
+// 降级隐藏入口，不因字段缺失报错。新增已知名时在此补一行，未知名返回零值。
+// 注：claude-code-router / ccr 等代理虽然转发 claude 协议，但本仓未验证其
+// 子会话公告与 interrupt 回执，保守标 false，避免前端启用无来源的能力入口。
+func chatCliCapabilitiesFor(name string) model.ChatCliCapabilities {
+	switch name {
+	case "claude":
+		return model.ChatCliCapabilities{Subagents: true, Cancel: true, Resume: true}
+	default:
+		return model.ChatCliCapabilities{}
+	}
+}
+
+// DiscoverChatClis 扫描 PATH 上的已知 AI CLI 候选，返回 {name, path, capabilities} 列表。
 // 对每个已知命令名 exec.LookPath，命中收录；不同名命中同一路径（嵌套 shim
 // 指向同一 exe）按解析后的真实目标去重，保留首个命中名（即集合声明序优先）。
 // 找不到返回空列表不报错（Windows PATHEXT 语义由 Go LookPath 处理）。
@@ -50,7 +64,9 @@ func DiscoverChatClis() []model.ChatCliInfo {
 			continue
 		}
 		seen[key] = struct{}{}
-		out = append(out, model.ChatCliInfo{Name: name, Path: path})
+		out = append(out, model.ChatCliInfo{
+			Name: name, Path: path, Capabilities: chatCliCapabilitiesFor(name),
+		})
 	}
 	return out
 }

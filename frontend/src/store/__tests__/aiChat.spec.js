@@ -534,13 +534,25 @@ describe('aiChat store', () => {
     expect(store.chatTasks['chattask-9'].status).toBe('queued')
   })
 
-  it('restoreChatTaskState 本地有而后端查无的轮次摘除并重载其会话（done 丢失兜底）', async () => {
+  it('restoreChatTaskState 查无轮次首次标 unknown 不清态，再次查无才摘除并重载（断线恢复 + done 丢失收敛）', async () => {
     const store = await setupWithDirectory()
     await store.runChat('hi')
+    store.onChatTaskOutput({ taskId: 'chattask-1', text: '已收到的部分回复' })
     GetChatSession.mockClear()
+
+    // 首次查无：保留占位而非直接摘除（断线不得把历史 running 当当前态）
     ListChatActiveTasks.mockResolvedValueOnce([])
     await store.restoreChatTaskState()
+    expect(store.chatTasks['chattask-1'].workState).toBe('unknown')
+    expect(store.chatTasks['chattask-1'].status).toBe('unknown')
+    expect(store.chatTasks['chattask-1'].reply).toBe('已收到的部分回复')
     expect(store.chatInFlight).toBe(false)
+    expect(GetChatSession).not.toHaveBeenCalled()
+
+    // 再次查无：按终态摘除并重载会话，防幽灵任务永久滞留
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+    expect(store.chatTasks['chattask-1']).toBeUndefined()
     expect(GetChatSession).toHaveBeenCalledWith('chatsession-new')
   })
 
@@ -550,6 +562,90 @@ describe('aiChat store', () => {
     ListChatActiveTasks.mockRejectedValueOnce(new Error('boom'))
     await store.restoreChatTaskState()
     expect(store.chatInFlight).toBe(true)
+  })
+
+  it('restoreChatTaskState 采纳后端 workState / sessionId（requires_action 保持运行态）', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+    ListChatActiveTasks.mockResolvedValueOnce([{
+      taskId: 'chattask-1', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+      workState: 'requires_action', running: true, queued: false, reply: '等待授权前的回复'
+    }])
+    await store.restoreChatTaskState()
+    const task = store.chatTasks['chattask-1']
+    expect(task.workState).toBe('requires_action')
+    expect(task.status).toBe('running')
+    expect(task.sessionId).toBe('child-1')
+    expect(task.reply).toBe('等待授权前的回复')
+  })
+
+  it('unknown 任务忽略补发的 started/output，done 终态仍可清理', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+    store.onChatTaskOutput({ taskId: 'chattask-1', text: '已落盘回复' })
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+
+    // 浏览器 WS resume 补发的历史帧形态与实时帧一致：不得推进 unknown 状态机
+    store.onChatTaskStarted({ taskId: 'chattask-1', workState: 'running' })
+    store.onChatTaskOutput({ taskId: 'chattask-1', text: '补发增量' })
+    const task = store.chatTasks['chattask-1']
+    expect(task.workState).toBe('unknown')
+    expect(task.reply).toBe('已落盘回复')
+
+    // 终态帧放行：done 到达后摘除
+    await store.handleChatTaskDone({ taskId: 'chattask-1', chatSessionId: 'chatsession-new' })
+    expect(store.chatTasks['chattask-1']).toBeUndefined()
+  })
+
+  it('unknown 占位不算在途：新提交轮次置 running 而非 queued', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+    store.onChatTaskOutput({ taskId: 'chattask-1', text: '部分回复' })
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+    expect(store.chatTasks['chattask-1'].workState).toBe('unknown')
+    expect(store.chatInFlight).toBe(false)
+
+    RunChat.mockResolvedValueOnce('chattask-2')
+    await store.runChat('新消息')
+    // 与 chatInFlight 同口径：unknown 不参与 sessionBusy 判定
+    expect(store.chatTasks['chattask-2'].workState).toBe('running')
+    expect(store.chatTasks['chattask-2'].status).toBe('running')
+  })
+
+  it('onChatSubagent 记录父子投影且忽略空载荷，恢复时丢弃历史公告', async () => {
+    const store = await setupWithDirectory()
+    store.onChatSubagent({})
+    expect(Object.keys(store.subagentSessions)).toHaveLength(0)
+    store.onChatSubagent({
+      childSessionId: 'child-1', parentSessionId: 'chatsession-new',
+      sessionId: 'child-1', chatSessionId: 'chatsession-new'
+    })
+    expect(store.subagentSessions['child-1']).toBe('chatsession-new')
+
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+    expect(Object.keys(store.subagentSessions)).toHaveLength(0)
+  })
+
+  it('事件载荷 sessionId / workState 写入任务对象，运行时归属清晰', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+    store.onChatTaskStarted({ taskId: 'chattask-1', sessionId: 'child-1', workState: 'running' })
+    store.onChatTaskOutput({ taskId: 'chattask-1', sessionId: 'child-1', workState: 'running', text: '增量' })
+    expect(store.chatTasks['chattask-1'].sessionId).toBe('child-1')
+    expect(store.chatTasks['chattask-1'].workState).toBe('running')
+    expect(store.chatTasks['chattask-1'].reply).toBe('增量')
+  })
+
+  it('能力字段缺省等价全 false：旧候选对象缺 capabilities 不报错', async () => {
+    const store = await setupWithDirectory()
+    await store.loadChatCliCandidates()
+    expect(store.chatCliCandidates).toHaveLength(1)
+    expect(store.chatCliCandidates[0].capabilities).toBeUndefined()
+    // 前端消费一律可选链读取，缺字段走降级分支（不因 undefined 崩溃）
+    expect(store.chatCliCandidates[0].capabilities?.subagents ?? false).toBe(false)
   })
 
   it('多会话并行：后台会话轮次事件不串入当前会话视图', async () => {

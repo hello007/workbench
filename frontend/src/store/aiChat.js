@@ -245,13 +245,18 @@ export const useAiChatStore = defineStore('aiChat', () => {
   // thinking 为模型思考流式累积（仅流式展示，不进 reply；done 摘除即丢弃，零持久化）。
   const chatTasks = ref({})
 
+  // 子会话运行时投影（childSessionId → parentSessionId）：仅由 chat-task:subagent
+  // 公告填充，纯内存态（不落盘、不新增 App 查询方法）。P0 无真实委派来源，
+  // 供事件消费方识别归属；面板切走再切回不重建历史公告（ACP 恢复丢弃规则）。
+  const subagentSessions = ref({})
+
   /** 当前选中会话的在途轮次列表（插入序 = 提交先后）。 */
   const currentSessionChatTasks = computed(() =>
     Object.values(chatTasks.value).filter(t => t.chatSessionId === selectedChatSessionId.value)
   )
 
-  /** 当前会话是否有在途轮次（停止按钮与状态条展示依据；不再禁发新消息）。 */
-  const chatInFlight = computed(() => currentSessionChatTasks.value.length > 0)
+  /** 当前会话是否有活跃轮次（停止按钮与状态条展示依据；unknown 占位不算在途）。 */
+  const chatInFlight = computed(() => currentSessionChatTasks.value.some(t => t.workState !== 'unknown'))
 
   /**
    * 发送一轮对话：RunChat 自由 prompt（权限模式/模型取当前配置）。
@@ -269,13 +274,19 @@ export const useAiChatStore = defineStore('aiChat', () => {
     const isFirstTurn = !chatMessages.value.some(m => m.role === 'user')
     const settings = chatSettings.value
     const taskId = await RunChat(sessionId, prompt, settings.permissionMode, settings.modelName)
-    const sessionBusy = Object.values(chatTasks.value).some(t => t.chatSessionId === sessionId)
+    // 与 chatInFlight 同口径：unknown 是断线恢复占位（非真实在途），不得据其
+    // 把新提交的轮次误标为排队——否则停止按钮未显示却显示「排队等待中…」。
+    const sessionBusy = Object.values(chatTasks.value).some(
+      t => t.chatSessionId === sessionId && t.workState !== 'unknown'
+    )
     chatTasks.value = {
       ...chatTasks.value,
       [taskId]: {
         taskId,
         chatSessionId: sessionId,
+        sessionId,
         status: sessionBusy ? 'queued' : 'running',
+        workState: sessionBusy ? 'waiting' : 'running',
         reply: '',
         thinking: '',
         prompt
@@ -312,8 +323,9 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   /**
    * 在途轮次状态恢复（事件丢失兜底）：拉后端全量在途轮次覆盖本地注册表。
-   * 本地有而后端查无的轮次（已终态但 done 丢失）摘除，其会话为当前选中时
-   * 重载消息定型。
+   * 本地有而后端查无的轮次不立即清态——首次标 unknown 保留已累积回复占位
+   * （断线恢复不得把最后 running/requires_action 当当前态），再次查无才按
+   * 终态摘除并重载会话（done 丢失收敛，避免幽灵任务永久滞留）。
    */
   async function restoreChatTaskState() {
     let tasks
@@ -325,21 +337,31 @@ export const useAiChatStore = defineStore('aiChat', () => {
     }
     const next = {}
     for (const st of tasks) {
+      const workState = st.workState || (st.running ? 'running' : 'waiting')
       next[st.taskId] = {
         taskId: st.taskId,
         chatSessionId: st.chatSessionId,
-        status: st.running ? 'running' : 'queued',
+        sessionId: st.sessionId || st.chatSessionId,
+        status: workState === 'waiting' ? 'queued' : 'running',
+        workState,
         reply: st.reply || '',
         thinking: '',
         prompt: ''
       }
     }
-    // 本地有而后端查无：done 事件丢失的已终态轮次，摘除并重载其会话
+    // 本地有而后端查无：首次标 unknown 保留占位；已 unknown 再次查无则摘除
     const lostSessions = new Set()
     for (const t of Object.values(chatTasks.value)) {
-      if (!next[t.taskId]) lostSessions.add(t.chatSessionId)
+      if (next[t.taskId]) continue
+      if (t.workState !== 'unknown') {
+        next[t.taskId] = { ...t, status: 'unknown', workState: 'unknown' }
+        continue
+      }
+      lostSessions.add(t.chatSessionId)
     }
     chatTasks.value = next
+    // 子会话投影不重建：历史公告与能力态在恢复时丢弃，仅当前在途事件重新到达时填充
+    subagentSessions.value = {}
     for (const sessionId of lostSessions) {
       if (sessionId === selectedChatSessionId.value) {
         await selectChatSession(sessionId)
@@ -349,17 +371,37 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   // ----- chat-task:* 事件 handler（组件 EventsOn 绑定，按 taskId 对号）-----
 
+  /** chat-task:subagent：子会话公告，父子映射单点填充（公告先于该子 ID 的其他事件）。 */
+  function onChatSubagent(ev) {
+    const child = ev?.childSessionId || ev?.sessionId
+    const parent = ev?.parentSessionId || ev?.chatSessionId
+    if (!child || !parent) return
+    subagentSessions.value = { ...subagentSessions.value, [child]: parent }
+  }
+
+  /**
+   * unknown 守卫：浏览器 WS resume 补发的历史帧与实时帧形态一致（P0 不改
+   * server/ws.go 的 seq 锁序）。unknown 任务一律忽略 started/output，避免
+   * 补发帧把「状态未知」推进回运行态或重复追加已落盘回复；done 终态帧仍放行。
+   */
+  const isReplayedForUnknown = (task) => !task || task.workState === 'unknown'
+
   /** chat-task:queued：排队兜底确认。仅补排队态，不把已运行的轮次回退为排队。 */
   function onChatTaskQueued(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (!task || task.status === 'running') return
+    if (isReplayedForUnknown(task) || task.status === 'running') return
     task.status = 'queued'
+    task.workState = ev?.workState || 'waiting'
+    if (ev?.sessionId) task.sessionId = ev.sessionId
   }
 
   /** chat-task:started：轮次开始执行（排队轮推进，幂等）。后端保证 started 先于 output 投递。 */
   function onChatTaskStarted(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (task) task.status = 'running'
+    if (isReplayedForUnknown(task)) return
+    task.status = 'running'
+    task.workState = ev?.workState || 'running'
+    if (ev?.sessionId) task.sessionId = ev.sessionId
   }
 
   /**
@@ -369,12 +411,13 @@ export const useAiChatStore = defineStore('aiChat', () => {
    */
   function onChatTaskOutput(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (!task) return
+    if (isReplayedForUnknown(task)) return
     if (ev.thinking) {
       task.thinking = (task.thinking || '') + (ev.text || '')
     } else {
       task.reply += ev.text || ''
     }
+    if (ev?.sessionId) task.sessionId = ev.sessionId
   }
 
   /**
@@ -600,6 +643,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
     renameChatSession,
     // 任务域
     chatTasks,
+    subagentSessions,
     currentSessionChatTasks,
     chatInFlight,
     runChat,
@@ -608,6 +652,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
     onChatTaskQueued,
     onChatTaskStarted,
     onChatTaskOutput,
+    onChatSubagent,
     handleChatTaskDone,
     // 模板域
     chatTemplates,

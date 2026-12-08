@@ -184,6 +184,17 @@
               :class="msg.role"
             >
               <div class="chat-msg-bubble" :class="{ 'is-streaming': msg.streaming }">
+                <!-- 子会话投影：事件实际归属会话与父会话不同时标出来源 sessionId；
+                     P0 仅运行时投影，不落盘、不提供子会话独立入口 -->
+                <div v-if="msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId" class="chat-subagent-tag">
+                  子会话 {{ msg.sessionId }}
+                </div>
+                <!-- 断线恢复：后端查无时不把历史 running/requires_action 当当前态，
+                     保留占位供用户重试查询（重试走既有 restoreChatTaskState） -->
+                <div v-if="msg.workState === 'unknown'" class="chat-unknown-hint" :data-task-id="msg.taskId || ''">
+                  <span>状态未知，可重试查询</span>
+                  <el-button link type="primary" size="small" @click="aiChatStore.restoreChatTaskState()">重试</el-button>
+                </div>
                 <!-- 思考块：仅流式在途任务携带（done 即丢弃，历史消息无此块）。
                      灰色折叠样式：流式中默认展开，点标题手动收起/展开（组件本地态）；
                      无思考输出时不渲染，气泡形态与现状一致 -->
@@ -345,7 +356,7 @@
             </div>
             <div v-if="aiChatStore.chatInFlight" class="chat-input-status">
               <span class="chat-input-status-dot"></span>
-              {{ aiChatStore.currentSessionChatTasks.some(t => t.status === 'running') ? '回复生成中…' : '排队等待中…' }}
+              {{ chatStatusText }}
             </div>
           </div>
         </template>
@@ -754,8 +765,20 @@ const displayMessages = computed(() => {
   if (!tasks.length) return base
   return [
     ...base,
-    ...tasks.map(t => ({ role: 'assistant', content: t.reply, thinking: t.thinking || '', streaming: true, taskId: t.taskId }))
+    ...tasks.map(t => ({
+      role: 'assistant', content: t.reply, thinking: t.thinking || '',
+      streaming: true, taskId: t.taskId, workState: t.workState || '', sessionId: t.sessionId || ''
+    }))
   ]
+})
+
+// 输入区状态条文案：workState 为真相源，requires_action（等待工具授权）优先
+// 于 running/waiting；兼容旧任务（workState 缺失）按 status 映射。
+const chatStatusText = computed(() => {
+  const tasks = aiChatStore.currentSessionChatTasks
+  if (tasks.some(t => t.workState === 'requires_action')) return '等待工具授权…'
+  if (tasks.some(t => t.workState === 'running' || (!t.workState && t.status === 'running'))) return '回复生成中…'
+  return '排队等待中…'
 })
 
 // ===== 思考块收起状态（组件本地瞬时态，不进 store/不持久化）=====
@@ -1438,6 +1461,7 @@ let offQueued = null
 let offStarted = null
 let offOutput = null
 let offDone = null
+let offSubagent = null
 let offApprovalRequest = null
 let offApprovalCancelled = null
 
@@ -1519,6 +1543,7 @@ onMounted(() => {
   offStarted = EventsOn('chat-task:started', aiChatStore.onChatTaskStarted)
   offOutput = EventsOn('chat-task:output', aiChatStore.onChatTaskOutput)
   offDone = EventsOn('chat-task:done', onTaskDone)
+  offSubagent = EventsOn('chat-task:subagent', aiChatStore.onChatSubagent)
   offApprovalRequest = EventsOn('chat-approval:request', onApprovalRequest)
   offApprovalCancelled = EventsOn('chat-approval:cancelled', onApprovalCancelled)
 
@@ -1543,12 +1568,14 @@ onBeforeUnmount(() => {
   offStarted && offStarted()
   offOutput && offOutput()
   offDone && offDone()
+  offSubagent && offSubagent()
   offApprovalRequest && offApprovalRequest()
   offApprovalCancelled && offApprovalCancelled()
   offQueued = null
   offStarted = null
   offOutput = null
   offDone = null
+  offSubagent = null
   offApprovalRequest = null
   offApprovalCancelled = null
 })
@@ -1939,6 +1966,27 @@ watch(() => uiStore.activePanel, (panel) => {
 @keyframes chatCursor {
   0%, 100% { opacity: 1; }
   50% { opacity: 0; }
+}
+
+/* 子会话来源标签：ACP 风格父子投影的事件归属提示（P0 仅运行时，不落盘） */
+.chat-subagent-tag {
+  display: inline-block;
+  margin-bottom: var(--spacing-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  color: var(--primary-color);
+  font-size: 11px;
+  word-break: break-all;
+}
+/* 断线恢复 unknown 占位：与流式正文区分，提供重试查询入口 */
+.chat-unknown-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-xs);
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 /* 思考块（仅流式在途任务，done 即丢弃）：正文上方灰色折叠块，

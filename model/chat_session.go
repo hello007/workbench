@@ -16,6 +16,26 @@ const (
 	ChatTemplateScopeDirectory = "directory" // 目录模板：归属 AI 对话侧栏某目录项
 )
 
+// ACP 风格子会话工作态取值（普通 string 常量而非具名 string 类型：
+// 具名 string 类型出现在 Wails 方法签名时 wails 不为 models.ts 生成
+// export type 别名，须手动补——用基础类型规避该同步负担）。
+// 映射：排队=waiting，执行中=running，等待工具审批/用户响应=requires_action，
+// 终态=idle，断线查无=unknown（未知态由前端保留占位，不重建历史运行态）。
+const (
+	ChatWorkStateRunning        = "running"
+	ChatWorkStateWaiting        = "waiting"
+	ChatWorkStateRequiresAction = "requires_action"
+	ChatWorkStateIdle           = "idle"
+	ChatWorkStateUnknown        = "unknown"
+)
+
+// 停止原因：仅 workState=idle 时有效，其余工作态恒空串。
+const (
+	ChatStopReasonCancelled = "cancelled"
+	ChatStopReasonError     = "error"
+	ChatStopReasonEndTurn   = "end_turn"
+)
+
 // claude 权限模式取值（对话执行配置分段组可选集）。
 // 2026-11-03 对齐本机 claude CLI 枚举（--permission-mode choices：
 // acceptEdits/auto/bypassPermissions/manual/dontAsk/plan，default 仍被接受）。
@@ -67,19 +87,32 @@ type ChatTaskState struct {
 	Reply           string `json:"reply"`           // 本轮 assistant 回复累积文本
 	Error           string `json:"error"`
 	StartedAt       int64  `json:"startedAt"` // unix 毫秒
+	// WorkState 为工作态真相源（ChatWorkState* 常量）；running/queued bool 仅保留
+	// 兼容旧消费面，不单独作为状态判定依据。omitempty 使旧数据/旧调用方形状不变，
+	// 前端读空时按 running/queued 兼容映射。
+	WorkState  string `json:"workState,omitempty"`
+	StopReason string `json:"stopReason,omitempty"` // 仅 idle 有效：cancelled / error / end_turn
 }
 
 // ChatTaskRunResult 单轮对话执行结果，经 chat-task:done 事件推送。
 // Reply 为 assistant 回复全文（markdown）；失败/取消时可能为空或含部分回复。
 type ChatTaskRunResult struct {
 	TaskID          string `json:"taskId"`
-	ChatSessionID   string `json:"chatSessionId"`   // 所属 WorkBench 会话 id
+	ChatSessionID   string `json:"chatSessionId"`   // 所属 WorkBench 会话 id（父会话）
 	ClaudeSessionID string `json:"claudeSessionId"` // claude 会话 id，供下一轮 --resume
 	Reply           string `json:"reply"`           // assistant 回复全文（markdown）
 	ContextTokens   int    `json:"contextTokens"`   // 本轮上下文 token 总量（对话状态栏进度条实时更新源；0=未知）
 	ExitCode        int    `json:"exitCode"`
 	Error           string `json:"error"`
 	Canceled        bool   `json:"canceled"`
+	// SessionID 为事件实际归属会话：父会话轮次恒等于 ChatSessionID，子会话轮次
+	// 为子 session id（P0 仅运行时投影，不落盘）。SessionID 为空兼容旧事件形态。
+	SessionID string `json:"sessionId,omitempty"`
+	// WorkState 为终态工作态：done 事件恒为 idle（ChatWorkStateIdle）。
+	WorkState string `json:"workState,omitempty"`
+	// StopReason 为终态停止原因，仅 WorkState=idle 有效：
+	// cancelled（用户取消）/ error（失败或超时）/ end_turn（正常结束）。
+	StopReason string `json:"stopReason,omitempty"`
 }
 
 // ChatApprovalRequest 工具授权请求（claude control_request/can_use_tool），
@@ -136,4 +169,15 @@ type ChatSettings struct {
 type ChatCliInfo struct {
 	Name string `json:"name"` // 命令名（已知集合内命名）
 	Path string `json:"path"` // LookPath 解析出的完整路径
+	// Capabilities 为静态能力声明（按命令名标注，未知能力恒 false）。
+	// 字段全为基础 bool，前端按能力降级展示，字段缺省等价于全 false。
+	Capabilities ChatCliCapabilities `json:"capabilities,omitempty"`
+}
+
+// ChatCliCapabilities AI CLI 的静态能力清单（ACP 风格能力协商的本地投影）。
+// P0 只声明能力、不接入 ACP JSON-RPC 传输；未知 CLI / 未知能力恒 false。
+type ChatCliCapabilities struct {
+	Subagents bool `json:"subagents"` // 是否可承载子会话公告事件（claude 原生 Task 子代理）
+	Cancel    bool `json:"cancel"`    // 是否支持运行中中断（claude control_request/interrupt）
+	Resume    bool `json:"resume"`    // 是否支持 --resume 续上下文
 }
