@@ -1,6 +1,6 @@
 # AI 对话服务契约（ChatService）
 
-> 任务来源：09-22-ai-aichatbox（AI 对话工作台）；2026-10-22 经 10-22-agent-interactive-session 升级为持续会话进程模型（网页版 Claude Code 体验：运行中插话/权限审批/多轮排队）。本文描述 ChatService 的跨层契约与关键约束，新增对话相关能力前必读。
+> 任务来源：09-22-ai-aichatbox（AI 对话工作台）；2026-10-22 经 10-22-agent-interactive-session 升级为持续会话进程模型（网页版 Claude Code 体验：运行中插话/权限审批/多轮排队）。2026-12-08 经 12-07-acp-aichat-p0-design 引入 ACP 风格子会话投影（P0 契约化：不换传输、不落盘）。本文描述 ChatService 的跨层契约与关键约束，新增对话相关能力前必读。
 
 ## 1. 职责边界
 
@@ -63,18 +63,20 @@ headless 流式模式下 claude 的 AskUserQuestion 工具不渲染 UI 且被 CL
 ## 4. 前端状态与事件纪律（aiChat store）
 
 - 单一 pinia store `aiChat`（目录/会话/消息/任务/模板/配置六域）。
-- **任务域为轮次注册表 `chatTasks`（taskId → 轮态）**：持续会话模型下同会话可有多条在途轮次（插话排队），事件按 taskId 对号；`currentSessionChatTasks` 派生当前会话在途列表（多条流式气泡逐条渲染，插入序 = 提交先后）。`chatInFlight` 语义收窄为「当前会话有在途轮次」，仅驱动停止按钮/状态条展示，**不再禁发消息**（发送 = 排队注入）。
-- 乐观态判定：会话无在途轮次 → 置 running（空闲路径 started 事件先于 RunChat resolve 到达被忽略）；已有在途轮次 → 置 queued（started 事件推进时正常对号）。
+- **任务域为轮次注册表 `chatTasks`（taskId → 轮态）**：持续会话模型下同会话可有多条在途轮次（插话排队），事件按 taskId 对号；`currentSessionChatTasks` 派生当前会话在途列表（多条流式气泡逐条渲染，插入序 = 提交先后）。`chatInFlight` 语义收窄为「当前会话有在途轮次」，仅驱动停止按钮/状态条展示，**不再禁发消息**（发送 = 排队注入）；**unknown 占位不算在途**（防停止按钮未显示却出现「排队等待中…」）。
+- 乐观态判定：会话无在途轮次 → 置 running（空闲路径 started 事件先于 RunChat resolve 到达被忽略）；已有在途轮次 → 置 queued（started 事件推进时正常对号）。判定口径与 `chatInFlight` 一致：排除 `workState === 'unknown'`。
 - `chat-task:output` 增量追加对应轮次回复；done 后摘除该轮 + 按 `GetChatSession` 重载定型（乐观态被持久化数据覆盖，前后端一致）。
-- 面板切走再切回：`restoreChatTaskState` 经 `ListChatActiveTasks('')` 全量重建注册表；本地有而后端查无的轮次（done 丢失）摘除并重载其会话。
+- 面板切走再切回：`restoreChatTaskState` 经 `ListChatActiveTasks('')` 全量重建注册表；本地有而后端查无的轮次**首次标 unknown 保留占位**（断线恢复不得把历史 running/requires_action 当当前态），**再次查无才摘除**并重载会话（done 丢失收敛）；子会话投影 `subagentSessions` 恢复时清空、不重建历史公告。详见 §11。
 - **切换目录/会话不再确认取消**（持续会话模型：后台会话继续运行）；删除会话前 store 自动取消该会话全部在途轮次（防删除后进程写孤儿消息文件）。
 - **审批弹窗**：`chat-approval:request` → FIFO 队列串行弹窗（ElMessageBox 单实例）→ 允许/拒绝 → `RespondChatApproval`；`chat-approval:cancelled` 撤队列待弹项（展示中的弹窗保留，应答时后端报「已失效」静默降级）。
-- EventsOn 返回闭包在 onBeforeUnmount 逐一注销，**禁 EventsOff**（多面板共存）。
+- EventsOn 返回闭包在 onBeforeUnmount 逐一注销，**禁 EventsOff**（多面板共存）；`chat-task:subagent` 同样闭包注销。
 - 面板 v-show 常驻不卸载 → 事件可能丢失 → `watch(activePanel)` 切回时 `restoreChatTaskState` 兜底恢复。
 
 ## 5. 装配同步点（新增 service 通用教训）
 
 新增带事件的服务（不只 ChatService）时，**必须同步 `web_serve.go` 的 `applySink`**：补 `SetEventSink` 行，否则浏览器通道（/api 或 --serve 模式）收不到该服务全部事件——桌面端正常、浏览器端静默失效，极易漏测。当前 applySink 覆盖八服务：terminal / update / aiFunc / git / chat / pptxSplit / assets / pptxMerge。
+
+P0 子会话投影在既有 `ChatService` 内扩展，`applySink` **不触发**；但事件载荷经统一出口 `emitChatTaskEvent` 投递，浏览器通道自动继承原有 sink 链路，`server/ws.go` 的 Emit/seq 锁序零改动。
 
 ## 6. 错误码
 
@@ -87,13 +89,15 @@ headless 流式模式下 claude 的 AskUserQuestion 工具不渲染 UI 且被 CL
 
 三处同步：model/app_error.go 常量表 + frontend/src/utils/error.js + docs/API参考.md。
 
+P0 子会话投影**不新增错误码**（无委派入口、无子会话 RPC），三处同步不触发；成环/冲突公告仅 `slog.Warn` 降级忽略，不外抛。
+
 ## 7. 权限与模型
 
 - permissionMode：default / acceptEdits / plan / bypassPermissions / auto / manual / dontAsk（对齐 claude CLI `--permission-mode` 枚举，2026-11-03；default 即 CLI 的 Manual 语义且仍被 CLI 接受，作归一默认值），默认 default；前端 bypassPermissions 选中即 ElMessage.warning。**spawn 快照语义**：变更且进程空闲时优雅重启生效；进程忙（有执行/排队轮）时本批轮次沿用旧参数，下一批 spawn 生效。前端为输入盒底栏的分段式按钮组（六档平铺：手动/接受编辑/规划/自动/不询问/跳过确认，当前档高亮、非默认档警示色），不放会话工具条。auto=CLI 智能判断放行/审批；dontAsk=需确认操作自动拒绝（无人值守只读）。
 - model：空串 = claude 默认模型（不加 --model 参数）；前端 el-select allow-create 支持自定义模型 ID；快照语义同 permissionMode。
-- launcher（启动命令，2026-11-03）：空 = 默认 PATH 解析 claude；非空 = 命令名或绝对 exe 路径。**解析单点 `service.ResolveChatCommand(launcher)`**（claude_launcher.go）：绝对路径存在性校验 + shim 解析（.cmd/.bat 读目标，js 入口拼 node），命令名走 LookPath；解析失败中文报错含配置值。快照语义同 permissionMode（变更空闲即优雅重启，--resume 续上下文不丢）。发现扫描 `DiscoverChatClis()`：已知名白名单（claude/claude-code-router/ccr/qwen/iflow/crush/opencode）LookPath 命中 + 按解析目标（prefix+target 拼接键，js 入口不可丢 js 参数）去重。**协议口径**：启动器只决定可执行文件，参数恒按 claude headless 协议组装，非兼容 CLI 启动失败由用户自行切回。
+- launcher（启动命令，2026-11-03）：空 = 默认 PATH 解析 claude；非空 = 命令名或绝对 exe 路径。**解析单点 `service.ResolveChatCommand(launcher)`**（claude_launcher.go）：绝对路径存在性校验 + shim 解析（.cmd/.bat 读目标，js 入口拼 node），命令名走 LookPath；解析失败中文报错含配置值。快照语义同 permissionMode（变更空闲即优雅重启，--resume 续上下文不丢）。发现扫描 `DiscoverChatClis()`：已知名白名单（claude/claude-code-router/ccr/qwen/iflow/crush/opencode）LookPath 命中 + 按解析目标（prefix+target 拼接键，js 入口不可丢 js 参数）去重。**协议口径**：启动器只决定可执行文件，参数恒按 claude headless 协议组装，非兼容 CLI 启动失败由用户自行切回。**P0 能力声明**：每项 `ChatCliInfo` 附 `capabilities`（`subagents`/`cancel`/`resume` 三个 bool），按 CLI 名静态标注（仅 claude 三项全 true，其余未知能力保守 false）；前端按能力降级展示，字段缺省等价全 false。详见 §11。
 - 审批链路与 permissionMode 正交：bypassPermissions 下 CLI 不下发 can_use_tool（审批弹窗自然不出现）；default/acceptEdits/plan 下未命中放行规则的敏感工具均走审批弹窗。
-- thinking（思考过程，2026-11-03）：**仅流式、零持久化**——`parseChatStreamLine` 第 6 返回 thinking 增量（content part type=thinking，文本在 thinking 字段；与 ai_function.go 的 parseStreamLine 分域勿合并），经 `chat-task:output` payload `thinking: true` 推送；前端在途任务独立累积、气泡灰色折叠块展示，done 摘除任务即丢弃；**禁写 ChatMessage/消息文件**（schema 零改动）。
+- thinking（思考过程，2026-11-03）：**仅流式、零持久化**——`parseChatStreamLine` 第 6 返回 thinking 增量（content part type=thinking，文本在 thinking 字段；与 ai_function.go 的 `parseStreamLine` 分域勿合并），经 `chat-task:output` payload `thinking: true` 推送；前端在途任务独立累积、气泡灰色折叠块展示，done 摘除任务即丢弃；**禁写 ChatMessage/消息文件**（schema 零改动）。
 
 ## 8. App 绑定（对话执行域）
 
@@ -104,21 +108,128 @@ headless 流式模式下 claude 的 AskUserQuestion 工具不渲染 UI 且被 CL
 | ListChatActiveTasks | `(chatSessionID) => ChatTaskState[]` | 列出会话在途轮次（空 id = 全部会话），面板恢复用 |
 | GetChatTaskState | `(taskID) => ChatTaskState?` | 查询单轮次状态（兼容保留） |
 | RespondChatApproval | `(requestID, allow) => error` | 应答工具授权审批（allow 回传原 input 作 updatedInput） |
+| DiscoverChatClis | `() => ChatCliInfo[]` | 扫描 PATH 已知 CLI（含 P0 静态能力声明） |
+
+P0 子会话投影**不新增 App 方法**；上述方法签名与 wailsjs `App.js`/`App.d.ts` 零变更，仅 `models.ts` 随 model struct 字段变更同步。
 
 ## 9. 事件契约
 
 | 事件 | 载荷 | 时机 |
 |---|---|---|
-| chat-task:queued | `{taskId, chatSessionId}` | 轮次接受入队 |
-| chat-task:started | `{taskId, chatSessionId}` | 轮次开始执行（**写 stdin 之前**投递，保证恒先于 output；stdin 写失败时紧接 done 失败收尾，不落盘 user 消息） |
-| chat-task:output | `{taskId, chatSessionId, text}` | assistant 文本增量 |
-| chat-task:done | `ChatTaskRunResult` | 轮次终态（先落盘后发） |
+| chat-task:queued | `{taskId, chatSessionId, sessionId, workState}` | 轮次接受入队（workState=waiting） |
+| chat-task:started | `{taskId, chatSessionId, sessionId, workState}` | 轮次开始执行（**写 stdin 之前**投递，保证恒先于 output；stdin 写失败时紧接 done 失败收尾，不落盘 user 消息）；workState=running |
+| chat-task:output | `{taskId, chatSessionId, sessionId, workState, text, thinking?}` | assistant 文本/思考增量（workState=running） |
+| chat-task:done | `ChatTaskRunResult`（含 `sessionId`/`workState=idle`/`stopReason`） | 轮次终态（先落盘后发） |
+| chat-task:subagent | `{taskId:"", chatSessionId, sessionId, childSessionId, parentSessionId, workState}` | 子会话公告，**统一出口 `emitChatTaskEvent` 保证先于该子 ID 的其他事件**；P0 仅运行时投影 |
 | chat-approval:request | `ChatApprovalRequest` | can_use_tool 下发 |
 | chat-approval:cancelled | `{requestId, chatSessionId, reason}` | 审批自动失效（轮结束/进程退出） |
+
+**统一出口 `emitChatTaskEvent(name, payload, chatSessionID, sessionID)`**：所有 `chat-task:*` 事件必经此出口；当 `sessionID != chatSessionId` 时先调 `announceSubagent` 公告父子关系再投递原事件。禁止绕过出口直调 `emitCurrent` 发 `chat-task:*`（会漏公告，破坏 ACP 公告先行契约）。
 
 ## 10. 多会话并行（PR2）
 
 - **并行能力为架构原生**：sessions 注册表按 chatSessionID 键控，两会话各一常驻进程独立推进；事件按 taskId 对号 + chatSessionId 维度标注，前端注册表 `chatTasks` 跨会话共享、视图按 `currentSessionChatTasks` 过滤（后台会话流式气泡不入当前视图）。隔离单测：TestChatService_MultiSessionParallel（交错输出/落盘/claude session id 回写三面互不串流）。
 - **资源上限与回收**：进程槽位上限 chatMaxConcurrent=4（新会话首条消息超限报 E_CHAT_PROCESS_LIMIT）；空闲超时/参数重启/关停链三条回收路径见 §3。
-- **删除会话 = 进程回收**：DeleteChatSession 先摘索引再 killSession（在途轮次失败收尾、未决审批清理、槽位归还由 pump 收尾统一处理）；进程不存在时无操作。前端删除前另取消该会话全部在途轮次（双保险，防孤儿消息文件复活）。
+- **删除会话 = 进程回收**：DeleteChatSession 先摘索引再 killSession（在途轮次失败收尾、未决审批清理、槽位归还由 pump 收尾统一处理）；进程不存在时无操作。前端删除前另取消该会话全部在途轮次（双保险，防孤儿消息文件复活）。删除时同步调 `clearSubagentProjectionLocked` 清理其父子投影（父或子任一命中即摘除），防幽灵关系。
 - **断线恢复复核结论**：浏览器 ws-gap（缓冲溢出/服务端重启）→ connBanner 提示 + 各面板既有冷启动链路补齐（既有约定）；chat 的对应兜底 = 面板切回时 `restoreChatTaskState`（ListChatActiveTasks 全量重建跨会话轮次注册表），不新增 transport 级钩子。多会话并行放大帧量仅提高 ws-gap 概率，恢复链不变。
+
+## 11. ACP 风格子会话投影（P0 契约，2026-12-08）
+
+### 1. Scope / Trigger
+
+- 触发：ACP v1 `subagents` 语义映射（调研任务 12-07-acp-aichat-research），需在不换传输、不落盘的前提下表达父子会话、工作态、停止原因、断线恢复与成本口径。
+- 强制 code-spec 深度：新增 `chat-task:subagent` 事件、`ChatTaskState`/`ChatTaskRunResult`/`ChatCliInfo` 字段变更、跨层事件载荷契约。
+- **P0 边界**：不接 ACP JSON-RPC、不改 `claude stream-json`、不改 `AiFunctionService`、不落 `sessions.json`、不新增 App 方法/错误码/带事件 service、不改 `server/ws.go` Emit/seq 锁序、不实现 P1 委派工具面与稳定 requestId。
+
+### 2. Signatures
+
+| 符号 | 签名 / 形态 | 位置 |
+|---|---|---|
+| chatWorkStateForTurn | `(rt *chatSessionRuntime, turn *chatTurnRuntime, approvals map[string]*chatApproval) string` | `service/chat_service.go`（包内，调用方持 s.mu） |
+| chatStopReasonForWorkState | `(workState, stopReason string) string`（非 idle 恒空串） | `service/chat_service.go`（包内） |
+| announceSubagent | `(s *ChatService) announceSubagent(parent, child string)` | `service/chat_service.go`（父子映射唯一写入口） |
+| emitChatTaskEvent | `(s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID, sessionID string)` | `service/chat_service.go`（chat-task:* 统一出口） |
+| chatCliCapabilitiesFor | `(name string) model.ChatCliCapabilities` | `service/chat_cli_discovery.go`（静态能力单点） |
+| ChatCliCapabilities | `{Subagents, Cancel, Resume bool}` | `model/chat_session.go` |
+| ChatCliInfo.capabilities | `ChatCliCapabilities json:"capabilities,omitempty"` | `model/chat_session.go` |
+| ChatTaskState.workState/stopReason | `string json:"workState,omitempty"` / `string json:"stopReason,omitempty"` | `model/chat_session.go` |
+| ChatTaskRunResult.sessionId/workState/stopReason | 三个 `string` 字段（均 `omitempty`） | `model/chat_session.go` |
+
+### 3. Contracts
+
+- **父子投影**：`ChatService.subagents map[childSessionID]parentSessionID`，一子一父、禁成环（沿 parent 链检测）、重复公告幂等；仅内存，不落盘；删除会话时 `clearSubagentProjectionLocked` 清理。
+- **事件 sessionId 维度**：`chatSessionId` 恒为父会话，`sessionId` 为事件实际归属会话；`sessionId == chatSessionId` 为父事件，否则为子事件。父子更新可交错，但各 sessionId 内有序（由 FIFO 出口保证）。
+- **工作态**：`running`/`waiting`（排队）/`requires_action`（有未决审批）/`idle`（终态）/`unknown`（断线查无）。`ChatTaskState.workState` 为真相源，`running`/`queued` bool 仅兼容旧消费面。
+- **停止原因**：仅 `workState=idle` 有效，取 `cancelled`（用户取消/排队取消）/ `error`（失败/超时/进程退出/启动失败/stdin 异常）/ `end_turn`（正常结束）；其余工作态恒空串（由 `chatStopReasonForWorkState` 约束）。
+- **能力协商**：静态声明，非握手结果。`claude` 三项全 true；`claude-code-router`/`ccr` 等代理未验证子会话与 interrupt 回执，保守 false；未知 CLI 零值。前端按能力降级，字段缺失等价全 false。
+- **成本不变量**：祖先/父成本视为已含后代，消费面禁止把子成本再加到父；上下文 used/size 不跨会话累加；P0 不引入成本字段、不改 M4 数据源（`AiTaskHistoryService.Stats`）。
+- **Wails 类型约束**：所有新字段为基础 `string`/`bool` 或导出 struct，**禁用具名 string 类型**（规避 wails generate 不生成 models.ts 别名的 MISSING_EXPORT 坑）；`models.ts` 随 struct 变更同步，`App.js`/`App.d.ts` 方法签名零变更。
+
+### 4. Validation & Error Matrix
+
+| 条件 | 行为 |
+|---|---|
+| 公告 parent/child 为空或相等 | `announceSubagent` 直接返回，无事件 |
+| 同一 child 重复公告且 parent 一致 | 幂等忽略，不重复发公告 |
+| 同一 child 公告不同 parent | `slog.Warn("subagent parent conflict ignored")` 后忽略，保留原映射 |
+| 公告会形成环（parent 链上遇到 child） | `slog.Warn("subagent cycle rejected")` 后忽略，不写映射、不发公告 |
+| 子会话事件首次到达但未公告 | `emitChatTaskEvent` 自动先调 `announceSubagent`，保证公告先行 |
+| 本地轮次 `workState=unknown` 收到 queued/started/output 补发帧 | 前端 `isReplayedForUnknown` 守卫一律忽略，done 终态帧放行 |
+| `stopReason` 出现在非 idle 工作态 | `chatStopReasonForWorkState` 强制空串 |
+| 能力字段缺省 / 未知 CLI | 前端按全 false 降级，不报错 |
+
+### 5. Good/Base/Bad Cases
+
+- Good：子会话事件到达 → 先发 `chat-task:subagent`（child/parent/workState=running）→ 再发 `chat-task:output`（sessionId=child）；前端按 sessionId 分桶渲染来源标签，公告不重建历史。
+- Good：断线恢复本地轮次首次查无 → 标 unknown 保留占位 + 重试按钮；再次查无 → 摘除并重载会话；WS resume 补发的 running 帧被守卫忽略，状态不回退。
+- Base：父会话普通轮次 → sessionId == chatSessionId，无公告事件，事件载荷增 sessionId/workState 但现有消费方按 taskId 对号不受影响。
+- Bad：绕过 `emitChatTaskEvent` 直调 `emitCurrent` 发子会话事件 → 公告缺失 → 前端无法识别归属，违反 ACP 契约。
+- Bad：把 unknown 占位算作在途 → 新消息被误标 queued 且停止按钮不显示、状态条显示「排队等待中…」。
+- Bad：非 idle 态携带 `stopReason` → 前端展示误导性终态原因。
+
+### 6. Tests Required
+
+| 类型 | 文件 | 断言点 |
+|---|---|---|
+| 后端单测 | `service/chat_p0_test.go` | 已知 CLI 能力标注 / 未知 CLI 全 false；workState 五态映射与 stopReason 仅 idle 有效；公告先行与成环/冲突拒绝；成本不变量（公告与 done 两类载荷均无成本字段）；done 的 `end_turn`/`cancelled` 推导 |
+| 前端单测 | `frontend/src/store/__tests__/aiChat.spec.js` | unknown 首次保留、二次摘除；unknown 不参与 sessionBusy；补发帧守卫不推进状态；子会话公告填充 subagentSessions |
+| 组件单测 | `frontend/src/components/__tests__/AiChatPanel.spec.js` | 子会话来源标签渲染；unknown 占位提示与重试入口；状态条 workState 真相源文案 |
+| 事件恢复 | 后端 + 前端组合 | 断线前 running/requires_action 重连后不当当前态；历史公告不重建；补发帧序号单调、状态机不回退 |
+| E2E（P1 补） | `frontend/e2e/ai-chat.spec.js` | P0 无真实委派来源，未新增 E2E；P1 接入真实委派后须补，用 `fixtures.js` + `data-panel-id` 语义锚，禁硬编码下标 |
+
+### 7. Wrong vs Correct
+
+#### Wrong
+
+```go
+// 直调 emitCurrent 发子会话事件，公告缺失
+s.emitCurrent("chat-task:output", map[string]any{
+    "taskId": taskID, "chatSessionId": parentID, "sessionId": childID,
+})
+```
+
+```javascript
+// unknown 被当作在途，新消息误标 queued
+const sessionBusy = Object.values(chatTasks.value).some(t => t.chatSessionId === sessionId)
+```
+
+#### Correct
+
+```go
+// 统一出口：子会话事件首次到达自动先公告，再投递原事件
+s.emitChatTaskEvent("chat-task:output", map[string]any{
+    "taskId": taskID, "chatSessionId": parentID, "sessionId": childID,
+    "workState": model.ChatWorkStateRunning, "text": text,
+}, parentID, childID)
+```
+
+```javascript
+// unknown 不算在途，与 chatInFlight 同口径
+const sessionBusy = Object.values(chatTasks.value).some(
+  t => t.chatSessionId === sessionId && t.workState !== 'unknown'
+)
+```
+
+### Extensibility
+
+P1 接真实委派工具面时，复用 `announceSubagent`/`emitChatTaskEvent` 单点与 `workState`/`stopReason` 口径，新增 `delegate_task`/`task_status` 与稳定 requestId；父取消仅级联「正在等待的子会话」的语义届时落地（P0 只维护投影关系）。P2 多 provider 接入时，能力声明从静态标注升级为 ACP `initialize` 握手，前端降级路径不变。
