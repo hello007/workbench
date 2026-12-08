@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,10 +14,12 @@ import (
 
 // TestChatCliCapabilitiesFor_KnownAndUnknown 已知 CLI 按名静态标注能力，
 // 未知 CLI 与未知能力恒 false（前端按能力降级，不因字段缺失报错）。
+// Subagents 表达「本仓已接入」而非 CLI 原生能力：claude 原生支持 Task 子代理，
+// 但 P0 parseChatStreamLine 未解析其公告、生产路径无真实子会话来源，保守 false。
 func TestChatCliCapabilitiesFor_KnownAndUnknown(t *testing.T) {
 	caps := chatCliCapabilitiesFor("claude")
-	if !caps.Subagents || !caps.Cancel || !caps.Resume {
-		t.Errorf("claude 能力应全 true，got %+v", caps)
+	if !caps.Cancel || !caps.Resume || caps.Subagents {
+		t.Errorf("claude 能力应为 subagents=false/cancel=true/resume=true，got %+v", caps)
 	}
 	// 代理与其他 CLI 虽在已知白名单，但本仓未验证子会话公告/interrupt 回执，
 	// 保守标 false 防止前端启用无来源的能力入口。
@@ -277,24 +280,65 @@ func TestChatService_DoneStopReason_EndTurnAndCanceled(t *testing.T) {
 	}
 }
 
-// TestChatService_SubagentCostInvariant 成本不重复计数不变量：注入父子样例事件
-// （子 result 声称 0.5 USD、父 result 声称 0.01 USD），断言父事件载荷不含成本
-// 字段——祖先成本已含后代，禁止累加；P0 无真实成本可重复计，本测试锁定
-// 「子会话投影不引入成本字段」这一接口不变量，避免空跑假绿。
+// resultLineWithCost 构造带可识别 total_cost_usd 与 usage 的 result 行。
+// 成本不变量测试先断言该行确实携带成本，避免「输入无成本 → 输出无成本」的空跑假绿。
+func resultLineWithCost(sessionID string, costUSD float64, inputTokens, cacheReadTokens int) string {
+	return fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"duration_ms":120,"num_turns":1,"total_cost_usd":%g,"session_id":%q,"usage":{"input_tokens":%d,"output_tokens":5,"cache_creation_input_tokens":0,"cache_read_input_tokens":%d}}`, costUSD, sessionID, inputTokens, cacheReadTokens)
+}
+
+// TestChatService_SubagentCostInvariant 成本不重复计数不变量（可证伪版）：
+// 注入父 result（明确带 total_cost_usd=0.75）与一条带高额 usage 的子会话样例事件，
+// 断言 done 载荷不新增成本字段/数值、父轮 ContextTokens 不被子会话 usage 累加。
+// 若未来新增成本累加入口或把子 usage 并入父上下文，本测试必失败。
 func TestChatService_SubagentCostInvariant(t *testing.T) {
 	svc, sink := newChatSvcForTest(t)
 	sess, err := svc.CreateChatSession("dir-1", "成本口径", "C:/proj/a")
 	if err != nil {
 		t.Fatalf("CreateChatSession: %v", err)
 	}
-	lines := []string{
-		assistantLine("claude-s-1", "父会话回复"),
-		resultLine("claude-s-1"), // total_cost_usd=0.01；样例子会话成本 0.5 不参与聚合
+	const parentCost = 0.75
+	const parentInputTokens = 300
+	const parentCacheReadTokens = 40
+	const childUsageTokens = 777777
+	resultJSON := resultLineWithCost("claude-s-1", parentCost, parentInputTokens, parentCacheReadTokens)
+	// 前提自证：样例 result 行确实含成本，否则下方「载荷无成本」断言是空跑。
+	var injected map[string]any
+	if err := json.Unmarshal([]byte(resultJSON), &injected); err != nil {
+		t.Fatalf("解析样例 result 行: %v", err)
 	}
-	wireFakeFactory(svc, func() *fakeChatProcess { return newFakeLines(lines) })
-	if _, err := svc.RunChat(sess.ID, "你好", "default", ""); err != nil {
+	if got, ok := injected["total_cost_usd"].(float64); !ok || got != parentCost {
+		t.Fatalf("样例 result 行应携带 total_cost_usd=%v，got %v", parentCost, injected["total_cost_usd"])
+	}
+
+	fake, sender := newFakeBlocking("")
+	defer fake.Kill()
+	wireFakeFactory(svc, func() *fakeChatProcess { return fake })
+	taskID, err := svc.RunChat(sess.ID, "你好", "default", "")
+	if err != nil {
 		t.Fatalf("RunChat: %v", err)
 	}
+	waitFor(t, 2*time.Second, func() bool {
+		st := svc.GetChatTaskState(taskID)
+		return st != nil && st.WorkState == model.ChatWorkStateRunning
+	})
+
+	// 注入子会话样例事件（P0 无真实委派来源，测试注入合法）：usage 远高于父，
+	// 若实现把子成本/上下文并入父会话，下面的断言会捕获。
+	svc.emitChatTaskEvent("chat-task:output", map[string]any{
+		"taskId":        "child-sample-task",
+		"chatSessionId": sess.ID,
+		"sessionId":     "child-cost-1",
+		"workState":     model.ChatWorkStateRunning,
+		"text":          "子会话样例增量",
+		"usage": map[string]any{
+			"input_tokens":                childUsageTokens,
+			"cache_creation_input_tokens": 0,
+			"cache_read_input_tokens":     0,
+		},
+	}, sess.ID, "child-cost-1")
+	sender <- assistantLine("claude-s-1", "父会话回复")
+	sender <- resultJSON
+
 	result := sink.waitDone(t)
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -304,26 +348,247 @@ func TestChatService_SubagentCostInvariant(t *testing.T) {
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatalf("unmarshal done: %v", err)
 	}
+	// (a) done 载荷无成本字段，且无任何字段携带注入的成本数值（防换字段名绕过）。
 	for _, key := range []string{"costUsd", "cost", "totalCostUsd"} {
 		if _, exists := payload[key]; exists {
 			t.Errorf("done 载荷不应携带成本字段 %q（子会话成本禁止累加到父会话）: %v", key, payload)
 		}
 	}
-	// 公告载荷同样不引入成本通道：子会话投影只表达归属，不打开成本累加入口。
-	svc.announceSubagent(sess.ID, "child-cost-1")
+	for key, value := range payload {
+		if num, ok := value.(float64); ok && num == parentCost {
+			t.Errorf("done 载荷字段 %s 泄漏成本数值 %v: %v", key, num, payload)
+		}
+	}
+	// (b) 公告载荷同样不打开成本通道：父子投影只表达归属，不聚合成本/用量。
 	announce, ok := sink.last(t, "chat-task:subagent").(map[string]any)
 	if !ok {
 		t.Fatalf("公告载荷应为 map，got %T", sink.last(t, "chat-task:subagent"))
 	}
-	for _, key := range []string{"costUsd", "cost", "totalCostUsd"} {
+	for _, key := range []string{"costUsd", "cost", "totalCostUsd", "usage", "contextTokens"} {
 		if _, exists := announce[key]; exists {
-			t.Errorf("公告载荷不应携带成本字段 %q: %v", key, announce)
+			t.Errorf("公告载荷不应携带成本/用量字段 %q: %v", key, announce)
 		}
 	}
-	// 等待在途收尾完成，避免 -race 下 pump 仍在写 reply 与测试退出竞态
-	waitFor(t, 2*time.Second, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		return len(svc.turns) == 0
+	// (c) 父轮 ContextTokens 不因子会话 usage 膨胀（父 transcript 口径不含子会话）。
+	if result.ContextTokens >= childUsageTokens {
+		t.Errorf("父轮 ContextTokens 被子会话 usage 累加: got %d, child usage %d", result.ContextTokens, childUsageTokens)
+	}
+	parentOnly := usageContextTokens(&streamUsage{
+		InputTokens: parentInputTokens, CacheReadInputTokens: parentCacheReadTokens,
 	})
+	if result.ContextTokens == parentOnly+childUsageTokens {
+		t.Errorf("父轮 ContextTokens 恰为父+子 usage 之和，成本/上下文累加未被禁止: %d", result.ContextTokens)
+	}
+}
+
+// TestChatService_SubagentAnnounce_CyclePollutionRejected 映射被污染成环时，
+// 公告须在 visited 集处终止并 Warn 拒绝，不得持 s.mu 无限遍历死锁。
+func TestChatService_SubagentAnnounce_CyclePollutionRejected(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	svc.mu.Lock()
+	svc.subagents["loop-a"] = "loop-b"
+	svc.subagents["loop-b"] = "loop-a"
+	svc.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		svc.announceSubagent("loop-a", "new-child")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("父链成环时公告未终止（持锁死循环）")
+	}
+	if n := sink.countEvents("chat-task:subagent"); n != 0 {
+		t.Errorf("成环不应发公告，got %d", n)
+	}
+	svc.mu.Lock()
+	_, exists := svc.subagents["new-child"]
+	svc.mu.Unlock()
+	if exists {
+		t.Error("成环不应写映射")
+	}
+}
+
+// TestChatService_ClearSubagentProjection_Transitive 删除会话时传递清理父子投影：
+// P→C1→C2→C3 链删除 P 后不得残留指向已删节点的幽灵关系。
+func TestChatService_ClearSubagentProjection_Transitive(t *testing.T) {
+	svc, _ := newChatSvcForTest(t)
+	svc.announceSubagent("P", "C1")
+	svc.announceSubagent("C1", "C2")
+	svc.announceSubagent("C2", "C3")
+	svc.mu.Lock()
+	svc.clearSubagentProjectionLocked("P")
+	remaining := len(svc.subagents)
+	svc.mu.Unlock()
+	if remaining != 0 {
+		t.Errorf("传递清理后仍残留 %d 条投影", remaining)
+	}
+}
+
+// TestChatService_EmitChatTaskEvent_ConcurrentAnnounceBeforeChildEvent
+// 并发子会话事件下，公告必须严格先于该子 ID 的原事件（发射批次不插队）。
+// 关键是同一 child 并发多轮：若「登记」在 s.mu 段而「投递」另取 eventEmitMu，
+// 幂等分支（登记已完成、公告尚未投递）会抢先投递原事件，本用例即可捕获。
+func TestChatService_EmitChatTaskEvent_ConcurrentAnnounceBeforeChildEvent(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	const rounds = 8
+	const perRound = 16
+	for round := 0; round < rounds; round++ {
+		child := fmt.Sprintf("child-%d", round)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := 0; i < perRound; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				svc.emitChatTaskEvent("chat-task:output", map[string]any{
+					"taskId": child, "chatSessionId": "parent-1", "sessionId": child,
+					"workState": model.ChatWorkStateRunning, "text": "子会话增量",
+				}, "parent-1", child)
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		sink.mu.Lock()
+		events := append([]capturedEvent(nil), sink.events...)
+		sink.mu.Unlock()
+		announced, seenOutput := false, false
+		for _, e := range events {
+			m, _ := e.data[0].(map[string]any)
+			switch e.name {
+			case "chat-task:subagent":
+				if m["childSessionId"] == child {
+					announced = true
+				}
+			case "chat-task:output":
+				if m["sessionId"] == child {
+					seenOutput = true
+					if !announced {
+						t.Fatalf("第 %d 轮：子会话 %s 的原事件先于公告送达", round, child)
+					}
+				}
+			}
+		}
+		if !announced || !seenOutput {
+			t.Fatalf("第 %d 轮：公告/原事件缺失 announced=%v output=%v", round, announced, seenOutput)
+		}
+	}
+}
+
+// TestChatService_ChatTaskEventSeq_DeliveryOrderMatchesAllocation
+// 业务序号分配与投递须同序：并发 emit 同一 taskId 时捕获到的 eventSeq 恰为 1..N。
+// 防止「s.mu 内分配、eventEmitMu 内投递」两段式造成序号乱序，被前端误判为新纪元。
+func TestChatService_ChatTaskEventSeq_DeliveryOrderMatchesAllocation(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	const n = 24
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			svc.emitChatTaskEvent("chat-task:output", map[string]any{
+				"taskId": "seq-task", "chatSessionId": "parent", "sessionId": "parent",
+				"workState": model.ChatWorkStateRunning, "text": "增量",
+			}, "parent", "parent")
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	sink.mu.Lock()
+	events := append([]capturedEvent(nil), sink.events...)
+	sink.mu.Unlock()
+	seen := make([]int, 0, n)
+	for _, e := range events {
+		if e.name != "chat-task:output" {
+			continue
+		}
+		m, ok := e.data[0].(map[string]any)
+		if !ok {
+			t.Fatalf("载荷非 map: %T", e.data[0])
+		}
+		seq, ok := m["eventSeq"].(int)
+		if !ok {
+			t.Fatalf("载荷缺 eventSeq: %v", m)
+		}
+		seen = append(seen, seq)
+	}
+	if len(seen) != n {
+		t.Fatalf("捕获序号数: got %d want %d", len(seen), n)
+	}
+	for i, seq := range seen {
+		if seq != i+1 {
+			t.Fatalf("投递序号须严格递增 1..%d，第 %d 个为 %d（序列 %v）", n, i, seq, seen)
+		}
+	}
+}
+
+// TestChatService_ChatTaskEventSeq_MonotonicAndStateBaseline 事件出口分配的
+// per-task 业务序号单调：queued=1/started=2/output=3/done=4；GetChatTaskState
+// 回传当前基准与真实 sessionId，done 后回收（后续同 taskId 从 1 重新计数）。
+func TestChatService_ChatTaskEventSeq_MonotonicAndStateBaseline(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	sess, err := svc.CreateChatSession("dir-1", "业务序号", "C:/proj/a")
+	if err != nil {
+		t.Fatalf("CreateChatSession: %v", err)
+	}
+	fake, sender := newFakeBlocking("")
+	defer fake.Kill()
+	wireFakeFactory(svc, func() *fakeChatProcess { return fake })
+	taskID, err := svc.RunChat(sess.ID, "你好", "default", "")
+	if err != nil {
+		t.Fatalf("RunChat: %v", err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		st := svc.GetChatTaskState(taskID)
+		return st != nil && st.WorkState == model.ChatWorkStateRunning
+	})
+	st := svc.GetChatTaskState(taskID)
+	if st.SessionID != sess.ID || st.EventSeq != 2 {
+		t.Fatalf("状态查询基准: sessionId=%q eventSeq=%d want %q/2", st.SessionID, st.EventSeq, sess.ID)
+	}
+
+	sender <- assistantLine("claude-s-1", "增量")
+	waitFor(t, 2*time.Second, func() bool {
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		for _, e := range sink.events {
+			if e.name != "chat-task:output" {
+				continue
+			}
+			m, ok := e.data[0].(map[string]any)
+			if ok && m["taskId"] == taskID {
+				if seq, ok := m["eventSeq"].(int); ok && seq == 3 {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	if st := svc.GetChatTaskState(taskID); st.EventSeq != 3 {
+		t.Errorf("output 后状态基准: got %d want 3", st.EventSeq)
+	}
+
+	sender <- resultLine("claude-s-1")
+	done := sink.waitDone(t)
+	if done.EventSeq != 4 {
+		t.Errorf("done 业务序号: got %d want 4", done.EventSeq)
+	}
+	svc.emitChatTaskEvent("chat-task:output", map[string]any{
+		"taskId": "fresh-task", "chatSessionId": sess.ID, "sessionId": sess.ID,
+		"workState": model.ChatWorkStateRunning, "text": "新轮增量",
+	}, sess.ID, sess.ID)
+	fresh, ok := sink.last(t, "chat-task:output").(map[string]any)
+	if !ok {
+		t.Fatalf("新轮载荷应为 map，got %T", sink.last(t, "chat-task:output"))
+	}
+	if seq, ok := fresh["eventSeq"].(int); !ok || seq != 1 {
+		t.Errorf("新 taskId 序号应从 1 重新开始，got %v", fresh["eventSeq"])
+	}
 }

@@ -287,6 +287,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
         sessionId,
         status: sessionBusy ? 'queued' : 'running',
         workState: sessionBusy ? 'waiting' : 'running',
+        // 事件出口 per-task 业务序号基准：0 = 尚未消费任何事件（乐观登记）
+        lastEventSeq: 0,
         reply: '',
         thinking: '',
         prompt
@@ -344,6 +346,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
         sessionId: st.sessionId || st.chatSessionId,
         status: workState === 'waiting' ? 'queued' : 'running',
         workState,
+        // 后端事件出口已消费序号：浏览器 WS resume 补发的 <= 基准帧一律忽略
+        lastEventSeq: st.eventSeq || 0,
         reply: st.reply || '',
         thinking: '',
         prompt: ''
@@ -360,8 +364,17 @@ export const useAiChatStore = defineStore('aiChat', () => {
       lostSessions.add(t.chatSessionId)
     }
     chatTasks.value = next
-    // 子会话投影不重建：历史公告与能力态在恢复时丢弃，仅当前在途事件重新到达时填充
-    subagentSessions.value = {}
+    // 子会话投影保守清理：仅保留仍归属在途轮次的 child → parent 映射。
+    // 不能无条件清空——WS resume 补发的公告可能先填充映射，切回面板再清空会
+    // 丢失当前在端子会话的来源归属且不会重发；历史（已不在途）公告才丢弃。
+    const activeSessionIds = new Set(
+      Object.values(next).map(t => t.sessionId).filter(Boolean)
+    )
+    const keptSubagents = {}
+    for (const [child, parent] of Object.entries(subagentSessions.value)) {
+      if (activeSessionIds.has(child)) keptSubagents[child] = parent
+    }
+    subagentSessions.value = keptSubagents
     for (const sessionId of lostSessions) {
       if (sessionId === selectedChatSessionId.value) {
         await selectChatSession(sessionId)
@@ -380,16 +393,35 @@ export const useAiChatStore = defineStore('aiChat', () => {
   }
 
   /**
-   * unknown 守卫：浏览器 WS resume 补发的历史帧与实时帧形态一致（P0 不改
-   * server/ws.go 的 seq 锁序）。unknown 任务一律忽略 started/output，避免
-   * 补发帧把「状态未知」推进回运行态或重复追加已落盘回复；done 终态帧仍放行。
+   * chat-task:* 补发帧判别。事件载荷带 ChatService 事件出口分配的 per-task
+   * 单调递增业务序号 eventSeq（不依赖 WSHub seq，P0 不改 server/ws.go）：
+   *   - seq <= task.lastEventSeq：历史补发帧，忽略；
+   *   - seq > last：真实增量，应用并推进基准；
+   *   - seq < last：序号回退（新进程/新轮次从 0 开始），按新纪元接受并重置基准，
+   *     不得把所有新帧误判为补发。
+   * 旧后端/旧事件缺 eventSeq 时回退为「unknown 占位不推进非终态」的兼容守卫，
+   * done 终态帧始终放行（由 handleChatTaskDone 单独处理，不走本守卫）。
+   * @returns {boolean} true 表示本帧应忽略
    */
-  const isReplayedForUnknown = (task) => !task || task.workState === 'unknown'
+  function shouldIgnoreTaskEvent(ev, task) {
+    if (!task) return true
+    const seq = Number(ev?.eventSeq) || 0
+    if (seq <= 0) return task.workState === 'unknown'
+    const last = Number(task.lastEventSeq) || 0
+    if (seq < last) {
+      // 序号回退：视为新纪元，重置基准后接受本帧
+      task.lastEventSeq = seq
+      return false
+    }
+    if (seq === last) return true
+    task.lastEventSeq = seq
+    return false
+  }
 
   /** chat-task:queued：排队兜底确认。仅补排队态，不把已运行的轮次回退为排队。 */
   function onChatTaskQueued(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (isReplayedForUnknown(task) || task.status === 'running') return
+    if (shouldIgnoreTaskEvent(ev, task) || task.status === 'running') return
     task.status = 'queued'
     task.workState = ev?.workState || 'waiting'
     if (ev?.sessionId) task.sessionId = ev.sessionId
@@ -398,7 +430,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
   /** chat-task:started：轮次开始执行（排队轮推进，幂等）。后端保证 started 先于 output 投递。 */
   function onChatTaskStarted(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (isReplayedForUnknown(task)) return
+    if (shouldIgnoreTaskEvent(ev, task)) return
     task.status = 'running'
     task.workState = ev?.workState || 'running'
     if (ev?.sessionId) task.sessionId = ev.sessionId
@@ -411,7 +443,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
    */
   function onChatTaskOutput(ev) {
     const task = chatTasks.value[ev?.taskId]
-    if (isReplayedForUnknown(task)) return
+    if (shouldIgnoreTaskEvent(ev, task)) return
     if (ev.thinking) {
       task.thinking = (task.thinking || '') + (ev.text || '')
     } else {

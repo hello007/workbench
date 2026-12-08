@@ -223,6 +223,8 @@ type ChatService struct {
 	turns          map[string]*chatTurnRuntime    // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
 	approvals      map[string]*chatApproval       // 待应答审批（requestID → 审批）
 	subagents      map[string]string              // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
+	eventSeqs      map[string]int                 // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
+	eventEmitMu    sync.Mutex                     // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
 	procSem        chan struct{}                  // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
 	processFactory chatProcessFactory             // 子进程工厂（测试注入 fake）
 
@@ -242,6 +244,7 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		turns:          make(map[string]*chatTurnRuntime),
 		approvals:      make(map[string]*chatApproval),
 		subagents:      make(map[string]string),
+		eventSeqs:      make(map[string]int),
 		procSem:        make(chan struct{}, chatMaxConcurrent),
 		processFactory: newExecChatProcess,
 		idleTimeout:    chatIdleTimeout,
@@ -287,61 +290,146 @@ func chatStopReasonForWorkState(workState, stopReason string) string {
 	return stopReason
 }
 
-// announceSubagent 公告子会话，是父子映射的唯一写入口：一子一父、禁成环、
-// 重复公告幂等。首个公告必须先于任何带该子 sessionId 的事件——emitChatTaskEvent
-// 统一出口保证这一点。父取消仅级联「正在等待的子会话」的语义在 P1 接真实委派
-// 时落地，P0 只维护投影关系供事件消费方识别归属。
-func (s *ChatService) announceSubagent(parent, child string) {
-	if parent == "" || child == "" || parent == child {
-		return
-	}
-	s.mu.Lock()
-	if existing, ok := s.subagents[child]; ok {
-		s.mu.Unlock()
-		if existing == parent {
-			return // 幂等重公告不重复发事件
-		}
-		Logger().Warn("subagent parent conflict ignored", "child", child, "existing", existing, "parent", parent)
-		return
-	}
-	// 成环检测：沿 parent 链向上，若遇 child 则新边会闭合成环，拒绝公告。
-	for p := parent; p != ""; p = s.subagents[p] {
-		if p == child {
-			s.mu.Unlock()
-			Logger().Warn("subagent cycle rejected", "child", child, "parent", parent)
-			return
-		}
-	}
-	s.subagents[child] = parent
-	s.mu.Unlock()
-	// 公告载荷含 childSessionId/parentSessionId 与 sessionId 维度，事件归属为子会话。
-	s.emitCurrent("chat-task:subagent", map[string]any{
+// subagentAnnouncement 构造公告载荷（纯函数，不含事件投递）。
+// taskId 恒为空串：公告表达的是会话父子关系，不对应某一次对话轮次，
+// 前端按 childSessionId 对号，不按 taskId 分派。
+func subagentAnnouncement(parent, child string) map[string]any {
+	return map[string]any{
 		"taskId":          "",
 		"chatSessionId":   parent,
 		"sessionId":       child,
 		"childSessionId":  child,
 		"parentSessionId": parent,
 		"workState":       model.ChatWorkStateRunning,
-	})
+	}
 }
 
-// emitChatTaskEvent 是 chat-task:* 事件统一出口：保证子会话事件（sessionId
-// 与 chatSessionId 不同）首次到达前先发公告（ACP 公告先行契约），随后按原载荷
-// 投递。taskId / workState 已随 payload 携带，出口只依赖会话维度判定公告，
-// 不再另收同义参数（避免死参数与真相源分叉）。
-func (s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID, sessionID string) {
-	if sessionID != "" && sessionID != chatSessionID {
-		s.announceSubagent(chatSessionID, sessionID)
+// planSubagentAnnouncementLocked 在 s.mu 内完成「判定是否需公告 → 登记父子映射」，
+// 返回公告载荷（nil = 无需公告）。调用方持 s.mu 且外层已持 eventEmitMu：出 s.mu 后
+// 仍在批次锁内连续投递公告与原事件，判定与投递不被并发切开；emit 时 s.mu 已释放。
+// 成环检测用 visited 集——映射若被污染成环，裸父链遍历会持 s.mu 死循环；
+// 冲突/成环均只 Warn 拒绝，不写映射、不发公告。
+func (s *ChatService) planSubagentAnnouncementLocked(parent, child string) map[string]any {
+	if parent == "" || child == "" || parent == child {
+		return nil
 	}
-	s.emitCurrent(name, payload)
+	if existing, ok := s.subagents[child]; ok {
+		if existing == parent {
+			return nil // 幂等重公告不重复发事件
+		}
+		Logger().Warn("subagent parent conflict ignored", "child", child, "existing", existing, "parent", parent)
+		return nil
+	}
+	visited := map[string]bool{}
+	for p := parent; p != ""; p = s.subagents[p] {
+		if p == child || visited[p] {
+			Logger().Warn("subagent cycle rejected", "child", child, "parent", parent)
+			return nil
+		}
+		visited[p] = true
+	}
+	s.subagents[child] = parent
+	return subagentAnnouncement(parent, child)
+}
+
+// announceSubagent 公告子会话，是父子映射的唯一写入口（事件出口与测试直接调用）。
+// 锁序恒为 eventEmitMu → s.mu → emitCurrent：判定、登记与投递在同一发射批次内，
+// 防止并发调用在「登记完成」与「公告投递」之间抢先投递子事件（公告先行契约）。
+func (s *ChatService) announceSubagent(parent, child string) {
+	s.eventEmitMu.Lock()
+	defer s.eventEmitMu.Unlock()
+	s.mu.Lock()
+	announce := s.planSubagentAnnouncementLocked(parent, child)
+	s.mu.Unlock()
+	if announce != nil {
+		s.emitCurrent("chat-task:subagent", announce)
+	}
+}
+
+// chatEventTaskID 从 chat-task:* 载荷取 taskId（map 与 done struct 两种形态）。
+func chatEventTaskID(payload any) string {
+	switch p := payload.(type) {
+	case map[string]any:
+		if id, ok := p["taskId"].(string); ok {
+			return id
+		}
+	case model.ChatTaskRunResult:
+		return p.TaskID
+	case *model.ChatTaskRunResult:
+		return p.TaskID
+	}
+	return ""
+}
+
+// withChatEventSeq 把业务序号写入载荷：map 形态原地写入，done struct 形态返回拷贝。
+func withChatEventSeq(payload any, seq int) any {
+	switch p := payload.(type) {
+	case map[string]any:
+		p["eventSeq"] = seq
+	case model.ChatTaskRunResult:
+		p.EventSeq = seq
+		return p
+	case *model.ChatTaskRunResult:
+		p.EventSeq = seq
+	}
+	return payload
+}
+
+// emitChatTaskEvent 是 chat-task:* 事件统一出口：同一次调用内完成
+// 「判定公告 → 登记映射 → 分配业务序号 → 投递公告 → 投递原事件」。
+// 锁序恒为 eventEmitMu → s.mu → emitCurrent：eventEmitMu 为最外层批次锁，判定、
+// 登记、序号分配与两次投递不可被并发调用切开——若「登记/分配」留在 s.mu 段、
+// 「投递」另取 eventEmitMu，幂等分支会抢先投递原事件且序号与投递顺序脱钩，
+// 前端会把乱序帧误判为新纪元。调用方须在 s.mu 之外调用（现有 9 处均先出锁），
+// 避免与内层 s.mu 重入。业务序号 per-task 单调递增（不依赖 WSHub seq，
+// P0 不改 server/ws.go）；done 发出后回收序号基准（轮次已终态，不再判别补发）。
+func (s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID, sessionID string) {
+	taskID := chatEventTaskID(payload)
+	s.eventEmitMu.Lock()
+	s.mu.Lock()
+	var announce map[string]any
+	if sessionID != "" && sessionID != chatSessionID {
+		announce = s.planSubagentAnnouncementLocked(chatSessionID, sessionID)
+	}
+	seq := 0
+	if taskID != "" {
+		s.eventSeqs[taskID]++
+		seq = s.eventSeqs[taskID]
+	}
+	s.mu.Unlock()
+
+	if announce != nil {
+		s.emitCurrent("chat-task:subagent", announce)
+	}
+	s.emitCurrent(name, withChatEventSeq(payload, seq))
+	s.eventEmitMu.Unlock()
+
+	if name == "chat-task:done" && taskID != "" {
+		s.mu.Lock()
+		delete(s.eventSeqs, taskID)
+		s.mu.Unlock()
+	}
 }
 
 // clearSubagentProjectionLocked 删除会话时清理其父子投影（调用方持 s.mu）。
-// 父或子任一命中即摘除，防已删会话残留幽灵父子关系。
+// 传递闭包清理：删除命中节点后，迭代删除 parent 指向已删节点的条目直到不动点，
+// 防 P→C1→C2 链删除 P 后 C2 仍指向已删 C1 的幽灵关系。
 func (s *ChatService) clearSubagentProjectionLocked(sessionID string) {
-	for child, parent := range s.subagents {
-		if child == sessionID || parent == sessionID {
+	removed := map[string]bool{sessionID: true}
+	for {
+		changed := false
+		for child, parent := range s.subagents {
+			if !removed[child] && !removed[parent] {
+				continue
+			}
+			if !removed[child] {
+				removed[child] = true
+				changed = true
+			}
 			delete(s.subagents, child)
+		}
+		if !changed {
+			break
 		}
 	}
 }
@@ -1028,6 +1116,8 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 			for _, t := range queued {
 				delete(s.turns, t.id)
 			}
+			// 当前轮不发 done（同步报错给调用方），回收其业务序号基准防长期驻留
+			delete(s.eventSeqs, turn.id)
 			rt.semRelease.Do(func() { <-s.procSem })
 			s.mu.Unlock()
 			failErr := resolveErr
@@ -1139,6 +1229,11 @@ func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 		Reply:           turn.reply.String(),
 		StartedAt:       turn.startedAt.UnixMilli(),
 		WorkState:       workState,
+		// SessionID P0 恒为父会话 id；P1 子会话轮次改为子 id。
+		SessionID: turn.chatSessionID,
+		// EventSeq 为事件出口已分配的 per-task 最大序号，前端恢复后按此基准
+		// 忽略浏览器 WS resume 补发的历史帧（不依赖 WSHub seq）。
+		EventSeq: s.eventSeqs[taskID],
 		// StopReason 仅在 idle 有效，在途表不会返回 idle，故恒空（零值）。
 	}
 }

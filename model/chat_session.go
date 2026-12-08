@@ -92,6 +92,12 @@ type ChatTaskState struct {
 	// 前端读空时按 running/queued 兼容映射。
 	WorkState  string `json:"workState,omitempty"`
 	StopReason string `json:"stopReason,omitempty"` // 仅 idle 有效：cancelled / error / end_turn
+	// SessionID 为轮次实际归属会话 id：P0 生产路径恒等于 ChatSessionID（父会话），
+	// P1 接真实委派后由子会话轮次填子 id。基础 string 字段，随 models.ts 同步。
+	SessionID string `json:"sessionId,omitempty"`
+	// EventSeq 为 ChatService 事件出口分配的 per-task 单调递增业务序号基准（查状态时
+	// 已消费到的最大序号）。前端据此判别浏览器 WS resume 补发的历史帧，不依赖 WSHub seq。
+	EventSeq int `json:"eventSeq,omitempty"`
 }
 
 // ChatTaskRunResult 单轮对话执行结果，经 chat-task:done 事件推送。
@@ -112,7 +118,12 @@ type ChatTaskRunResult struct {
 	WorkState string `json:"workState,omitempty"`
 	// StopReason 为终态停止原因，仅 WorkState=idle 有效：
 	// cancelled（用户取消）/ error（失败或超时）/ end_turn（正常结束）。
+	// 前端 P0 仅消费 taskId/workState 做定型与会话重载；sessionId/workState/stopReason
+	// 的三处消费在 P1 接真实委派（子会话来源标签、终态原因展示）时迁移。
 	StopReason string `json:"stopReason,omitempty"`
+	// EventSeq 为事件出口分配的 per-task 单调递增业务序号，done 帧据此与前端
+	// 已消费基准比对（终态帧始终放行，序号仅作诊断与后续幂等扩展）。
+	EventSeq int `json:"eventSeq,omitempty"`
 }
 
 // ChatApprovalRequest 工具授权请求（claude control_request/can_use_tool），
@@ -177,7 +188,10 @@ type ChatCliInfo struct {
 // ChatCliCapabilities AI CLI 的静态能力清单（ACP 风格能力协商的本地投影）。
 // P0 只声明能力、不接入 ACP JSON-RPC 传输；未知 CLI / 未知能力恒 false。
 type ChatCliCapabilities struct {
-	Subagents bool `json:"subagents"` // 是否可承载子会话公告事件（claude 原生 Task 子代理）
+	// Subagents 表达「本仓已接入的子会话语义」，不是 CLI 原生 Task 能力：
+	// P0 parseChatStreamLine 尚未解析 Task 子代理公告、生产路径无真实子会话来源，
+	// 故 claude 亦保守 false；P1 接真实委派后置 true。
+	Subagents bool `json:"subagents"` // 是否可承载子会话公告事件
 	Cancel    bool `json:"cancel"`    // 是否支持运行中中断（claude control_request/interrupt）
 	Resume    bool `json:"resume"`    // 是否支持 --resume 续上下文
 }

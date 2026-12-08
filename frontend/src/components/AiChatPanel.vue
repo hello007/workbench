@@ -184,6 +184,10 @@
               :class="msg.role"
             >
               <div class="chat-msg-bubble" :class="{ 'is-streaming': msg.streaming }">
+                <!-- 子会话分组标题：同一来源会话的流式气泡连续成组，组首渲染一次 -->
+                <div v-if="msg.groupStart" class="chat-subagent-group-label">
+                  子会话 {{ msg.sessionId }} · {{ msg.groupCount }} 条更新
+                </div>
                 <!-- 子会话投影：事件实际归属会话与父会话不同时标出来源 sessionId；
                      P0 仅运行时投影，不落盘、不提供子会话独立入口 -->
                 <div v-if="msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId" class="chat-subagent-tag">
@@ -756,20 +760,36 @@ const handleDeleteSession = async () => {
 
 // ===== 消息渲染与流式 =====
 
-// 展示消息 = 持久化消息 + 在途轮次的流式 assistant 气泡（仅当前会话视图追加，
-// 多条在途轮次各一气泡，插入序 = 提交先后；thinking 随任务对象带给思考块，
-// done 后任务摘除即丢弃——历史消息无思考块）
+// 展示消息 = 持久化消息 + 在途轮次的流式 assistant 气泡（仅当前会话视图追加）。
+// 按 sessionId 分桶：父会话气泡按提交序在前，同一子会话的更新连续成组，组间按
+// 首次出现序排列，组首渲染来源标题；thinking 随任务对象带给思考块，done 后任务
+// 摘除即丢弃——历史消息无思考块。
 const displayMessages = computed(() => {
   const base = aiChatStore.chatMessages
   const tasks = aiChatStore.currentSessionChatTasks
   if (!tasks.length) return base
-  return [
-    ...base,
-    ...tasks.map(t => ({
-      role: 'assistant', content: t.reply, thinking: t.thinking || '',
-      streaming: true, taskId: t.taskId, workState: t.workState || '', sessionId: t.sessionId || ''
-    }))
-  ]
+  const parentId = aiChatStore.selectedChatSessionId
+  const parentTasks = []
+  const childGroups = new Map()
+  for (const t of tasks) {
+    const sid = t.sessionId || parentId
+    if (sid === parentId) {
+      parentTasks.push(t)
+      continue
+    }
+    if (!childGroups.has(sid)) childGroups.set(sid, [])
+    childGroups.get(sid).push(t)
+  }
+  const toMessage = (t, sid, groupStart = false, groupCount = 0) => ({
+    role: 'assistant', content: t.reply, thinking: t.thinking || '',
+    streaming: true, taskId: t.taskId, workState: t.workState || '',
+    sessionId: sid, groupStart, groupCount
+  })
+  const out = [...base, ...parentTasks.map(t => toMessage(t, parentId))]
+  for (const [sid, group] of childGroups) {
+    group.forEach((t, i) => out.push(toMessage(t, sid, i === 0, group.length)))
+  }
+  return out
 })
 
 // 输入区状态条文案：workState 为真相源，requires_action（等待工具授权）优先
@@ -1968,6 +1988,15 @@ watch(() => uiStore.activePanel, (panel) => {
   50% { opacity: 0; }
 }
 
+/* 子会话分组标题：同一来源会话的流式气泡连续成组，组首渲染一次 */
+.chat-subagent-group-label {
+  margin-bottom: var(--spacing-xs);
+  padding: 2px 8px;
+  border-left: 2px solid var(--primary-color);
+  color: var(--text-secondary);
+  font-size: 12px;
+  word-break: break-all;
+}
 /* 子会话来源标签：ACP 风格父子投影的事件归属提示（P0 仅运行时，不落盘） */
 .chat-subagent-tag {
   display: inline-block;

@@ -24,14 +24,16 @@ var chatCliKnownNames = []string{
 }
 
 // chatCliCapabilitiesFor 按已知 CLI 名静态标注能力（ACP 风格能力协商的本地投影）。
-// 能力声明只表达「本仓已验证可承载的语义」，非兼容 CLI 一律 false——前端按能力
-// 降级隐藏入口，不因字段缺失报错。新增已知名时在此补一行，未知名返回零值。
-// 注：claude-code-router / ccr 等代理虽然转发 claude 协议，但本仓未验证其
-// 子会话公告与 interrupt 回执，保守标 false，避免前端启用无来源的能力入口。
+// 能力声明只表达「本仓已验证并已接入的语义」，不是 CLI 原生能力清单：claude 原生
+// 支持 Task 子代理，但本仓 parseChatStreamLine 尚未解析子代理公告、P0 生产路径
+// 没有真实子会话来源，若标 true 前端会展示「支持子会话」却点开无事件。故 Subagents
+// 保守标 false，P1 接真实委派工具面后再置 true；Cancel/Resume 已有真机链路验证。
+// 代理与其他 CLI 同理保守 false——前端按能力降级隐藏入口，不因字段缺失报错。
+// 新增已知名时在此补一行，未知名返回零值。
 func chatCliCapabilitiesFor(name string) model.ChatCliCapabilities {
 	switch name {
 	case "claude":
-		return model.ChatCliCapabilities{Subagents: true, Cancel: true, Resume: true}
+		return model.ChatCliCapabilities{Subagents: false, Cancel: true, Resume: true}
 	default:
 		return model.ChatCliCapabilities{}
 	}

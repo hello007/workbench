@@ -846,21 +846,78 @@ describe('AiChatPanel.vue', () => {
       // 事件实际归属会话与父会话不同 → 流式气泡显示来源标签（P0 运行时投影）
       eventHandlers['chat-task:output']({
         taskId: 'chattask-1', chatSessionId: 'chatsession-new',
-        sessionId: 'child-session-1', workState: 'running', text: '子会话回复'
+        sessionId: 'child-session-1', workState: 'running', text: '子会话回复', eventSeq: 3
       })
       await flushPromises()
       expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-session-1')
       expect(wrapper.find('.chat-msg-bubble.is-streaming').text()).toContain('子会话回复')
 
-      // 恢复查无 → unknown 不清态；补发的 started/output 被守卫忽略
+      // 恢复查无 → unknown 不清态；同序号的补发帧被 eventSeq 守卫忽略
       ListChatActiveTasks.mockResolvedValueOnce([])
       await wrapper.vm.$.setupState.aiChatStore.restoreChatTaskState()
       await flushPromises()
       expect(wrapper.find('.chat-unknown-hint').exists()).toBe(true)
-      eventHandlers['chat-task:output']({ taskId: 'chattask-1', text: '补发增量' })
+      eventHandlers['chat-task:output']({ taskId: 'chattask-1', text: '补发增量', eventSeq: 3 })
       await flushPromises()
       expect(wrapper.find('.chat-msg-bubble.is-streaming').text()).not.toContain('补发增量')
       expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-session-1')
+    })
+
+    it('状态条 workState 真相源：requires_action 显示等待工具授权', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      wrapper.vm.$.setupState.inputText = '需要审批'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+      expect(wrapper.find('.chat-input-status').text()).toContain('回复生成中')
+
+      eventHandlers['chat-task:started']({ taskId: 'chattask-1', workState: 'requires_action', eventSeq: 1 })
+      await flushPromises()
+      expect(wrapper.find('.chat-input-status').text()).toContain('等待工具授权')
+    })
+
+    it('子会话按 sessionId 分桶：同来源气泡连续，组首仅渲染一个来源标题', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      wrapper.vm.$.setupState.inputText = '子会话分组'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+      eventHandlers['chat-task:output']({
+        taskId: 'chattask-1', chatSessionId: 'chatsession-new', sessionId: 'child-A',
+        workState: 'running', text: 'A1', eventSeq: 1
+      })
+      await flushPromises()
+
+      // 另一来源的新轮次：即使事件交错到达，展示层仍按来源分桶连续排列
+      RunChat.mockResolvedValueOnce('chattask-2')
+      wrapper.vm.$.setupState.inputText = '第二条'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+      eventHandlers['chat-task:output']({
+        taskId: 'chattask-2', chatSessionId: 'chatsession-new', sessionId: 'child-B',
+        workState: 'running', text: 'B1', eventSeq: 1
+      })
+      eventHandlers['chat-task:output']({
+        taskId: 'chattask-1', chatSessionId: 'chatsession-new', sessionId: 'child-A',
+        workState: 'running', text: 'A2', eventSeq: 2
+      })
+      await flushPromises()
+
+      const labels = wrapper.findAll('.chat-subagent-group-label')
+      expect(labels.length).toBe(2)
+      expect(labels[0].text()).toContain('child-A')
+      expect(labels[1].text()).toContain('child-B')
+      const texts = wrapper.findAll('.chat-msg-bubble.is-streaming').map(b => b.text())
+      // 同一来源的两条更新落在同一气泡（按 taskId 对号），不同来源的气泡按分组顺序排列
+      expect(texts).toHaveLength(2)
+      expect(texts[0]).toContain('child-A')
+      expect(texts[0].indexOf('A1')).toBeLessThan(texts[0].indexOf('A2'))
+      expect(texts[1]).toContain('child-B')
+      expect(texts[1]).toContain('B1')
     })
 
     it('markdown 链接点击被拦截：外链经 BrowserOpenURL 打开且不触发 webview 导航', async () => {
