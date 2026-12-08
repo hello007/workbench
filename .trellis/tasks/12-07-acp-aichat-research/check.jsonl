@@ -1,0 +1,3 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对报告对本仓 AI 对话现状与事件契约的描述"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对报告对跨层同步约束的描述"}

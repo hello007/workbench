@@ -1,0 +1,116 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {
+      "id": "title",
+      "type": "text",
+      "x": 200,
+      "y": 40,
+      "width": 600,
+      "height": 30,
+      "text": "WorkBench AI 对话迁移分层路线",
+      "fontSize": 22,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "p0",
+      "type": "rectangle",
+      "x": 80,
+      "y": 130,
+      "width": 220,
+      "height": 160,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dbeafe",
+      "roughness": 1
+    },
+    {
+      "id": "p0-text",
+      "type": "text",
+      "x": 100,
+      "y": 150,
+      "width": 180,
+      "height": 120,
+      "text": "P0 低风险契约化\n\n能力协商清单\n子会话投影\n结构化事件面\n权限三态与 scope\n成本不重复计数\n恢复语义",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "p1",
+      "type": "rectangle",
+      "x": 380,
+      "y": 130,
+      "width": 220,
+      "height": 160,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dcfce7",
+      "roughness": 1
+    },
+    {
+      "id": "p1-text",
+      "type": "text",
+      "x": 400,
+      "y": 150,
+      "width": 180,
+      "height": 120,
+      "text": "P1 高价值委派\n\ndelegate_task\ntask_status / task_cancel\n结果回填父会话\n稳定 requestId\n发送模式与精细错误\n子任务问题回填",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "p2",
+      "type": "rectangle",
+      "x": 680,
+      "y": 130,
+      "width": 220,
+      "height": 160,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#fef3c7",
+      "roughness": 1
+    },
+    {
+      "id": "p2-text",
+      "type": "text",
+      "x": 700,
+      "y": 150,
+      "width": 180,
+      "height": 120,
+      "text": "P2 高成本后置\n\nElicitation 替代围栏\nworktree 隔离与清理\n多 provider ACP adapter\ntask DAG / decision gates\nComputer Use 不迁移",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "base",
+      "type": "rectangle",
+      "x": 180,
+      "y": 370,
+      "width": 620,
+      "height": 80,
+      "strokeColor": "#b91c1c",
+      "backgroundColor": "#fee2e2",
+      "roughness": 1
+    },
+    {
+      "id": "base-text",
+      "type": "text",
+      "x": 200,
+      "y": 390,
+      "width": 580,
+      "height": 50,
+      "text": "全程基线：保留 claude stream-json 默认通道；不整体替换 ACP；不引入社区 Go SDK 作契约源；新增 service 补 applySink；model/App 签名变更同步 wailsjs 三处。",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#7f1d1d"
+    }
+  ],
+  "appState": {
+    "gridSize": null,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {}
+}

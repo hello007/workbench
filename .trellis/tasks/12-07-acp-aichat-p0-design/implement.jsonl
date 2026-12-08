@@ -1,0 +1,10 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "ChatService 事件流、存储布局、--resume、审批、选择题与 spawn 参数契约，是本次 P0 扩展的基线，须避免破坏既有 chat-task:* 与落盘语义"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "本 P0 变更 model.ChatCliInfo 与 model.ChatTaskState，须按跨层契约同步 frontend/wailsjs/go/models.ts，并规避具名 string 的 MISSING_EXPORT 坑"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "错误码三处同步规则与 slog 日志约束；若实现阶段触发新错误码须按此规范登记"}
+{"file": "docs/spec/browser-channel.md", "reason": "EventSink 唯一出口与 WSHub seq/环形缓冲语义；本 P0 在既有 ChatService 扩展事件载荷，须确认不破坏浏览器通道事件投递与补发"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 AI 成本口径（AiTaskHistoryService.Stats）与成本不重复计数不变量，避免在子会话投影中引入重复计数"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 语义锚禁止硬编码下标、mock 单一数据源、wailsjs 生成前置链，指导本次事件维度与状态展示的 E2E 设计"}
+{"file": "docs/spec/test-stability.md", "reason": "测试稳定性约束（禁 sleep、mtime/端口注入、前端重链路用例级超时），指导后端单测与事件恢复测试的写法"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "分层覆盖率门禁（service ≥76%、前端 ≥70%），新增代码须配套单测达标"}
+{"file": ".trellis/tasks/12-07-acp-aichat-research/research/acp-mult-agent-orchestration-research.md", "reason": "ACP v1 子会话语义、t3code 委派机制与本仓 P0/P1/P2 映射，是本设计的需求来源与口径依据"}
+{"file": ".trellis/tasks/12-07-acp-aichat-research/research/acp-parent-child-session.excalidraw.json", "reason": "ACP 父子会话公告、消息、事件、停止与恢复约束时序图，指导事件序列与恢复语义落地"}

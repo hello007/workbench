@@ -1,0 +1,231 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {
+      "id": "title",
+      "type": "text",
+      "x": 140,
+      "y": 40,
+      "width": 720,
+      "height": 30,
+      "text": "t3code delegate_task 委派链路",
+      "fontSize": 22,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box1",
+      "type": "rectangle",
+      "x": 60,
+      "y": 110,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dbeafe",
+      "roughness": 1
+    },
+    {
+      "id": "t1",
+      "type": "text",
+      "x": 80,
+      "y": 130,
+      "width": 140,
+      "height": 20,
+      "text": "provider model",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box2",
+      "type": "rectangle",
+      "x": 280,
+      "y": 110,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dbeafe",
+      "roughness": 1
+    },
+    {
+      "id": "t2",
+      "type": "text",
+      "x": 290,
+      "y": 125,
+      "width": 160,
+      "height": 30,
+      "text": "MCP delegate_task\n（认证入口）",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box3",
+      "type": "rectangle",
+      "x": 500,
+      "y": 110,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dcfce7",
+      "roughness": 1
+    },
+    {
+      "id": "t3",
+      "type": "text",
+      "x": 520,
+      "y": 125,
+      "width": 150,
+      "height": 30,
+      "text": "OrchestratorMcpService",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box4",
+      "type": "rectangle",
+      "x": 720,
+      "y": 110,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#dcfce7",
+      "roughness": 1
+    },
+    {
+      "id": "t4",
+      "type": "text",
+      "x": 735,
+      "y": 125,
+      "width": 150,
+      "height": 30,
+      "text": "ThreadManagementService\n（共享边界）",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box5",
+      "type": "rectangle",
+      "x": 720,
+      "y": 230,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#fef3c7",
+      "roughness": 1
+    },
+    {
+      "id": "t5",
+      "type": "text",
+      "x": 735,
+      "y": 245,
+      "width": 150,
+      "height": 30,
+      "text": "V2 delegated_task.request",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box6",
+      "type": "rectangle",
+      "x": 500,
+      "y": 230,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#fef3c7",
+      "roughness": 1
+    },
+    {
+      "id": "t6",
+      "type": "text",
+      "x": 515,
+      "y": 245,
+      "width": 150,
+      "height": 30,
+      "text": "child thread + child run",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box7",
+      "type": "rectangle",
+      "x": 280,
+      "y": 230,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#fee2e2",
+      "roughness": 1
+    },
+    {
+      "id": "t7",
+      "type": "text",
+      "x": 295,
+      "y": 245,
+      "width": 150,
+      "height": 30,
+      "text": "app_owned 子代理投影",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "box8",
+      "type": "rectangle",
+      "x": 60,
+      "y": 230,
+      "width": 180,
+      "height": 60,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#fee2e2",
+      "roughness": 1
+    },
+    {
+      "id": "t8",
+      "type": "text",
+      "x": 75,
+      "y": 245,
+      "width": 150,
+      "height": 30,
+      "text": "wait/task_status\n结果回填父会话",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "note",
+      "type": "rectangle",
+      "x": 80,
+      "y": 360,
+      "width": 820,
+      "height": 120,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#f8fafc",
+      "roughness": 1
+    },
+    {
+      "id": "note-text",
+      "type": "text",
+      "x": 100,
+      "y": 380,
+      "width": 780,
+      "height": 90,
+      "text": "关键约束：子线程只收 task + role，不复制父历史；clientRequestId 派生稳定 ID 保证幂等；wait 超时不取消子任务；子 runtime/interaction mode 不得高于父；子问题可通知父，但审批必须在子线程应答。",
+      "fontSize": 14,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    }
+  ],
+  "appState": {
+    "gridSize": null,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {}
+}

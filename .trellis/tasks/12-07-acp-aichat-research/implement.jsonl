@@ -1,0 +1,4 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/ai-chat-service.md", "reason": "AI 对话服务契约：持续会话进程模型、审批、事件、恢复语义"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "model/App 签名变更与 wailsjs 同步约束"}
+{"file": ".trellis/tasks/12-07-acp-aichat-research/research/acp-mult-agent-orchestration-research.md", "reason": "本次调研主报告：ACP 子会话、t3code/Orca 机制与迁移建议"}

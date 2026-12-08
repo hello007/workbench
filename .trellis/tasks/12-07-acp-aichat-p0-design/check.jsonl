@@ -1,0 +1,10 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对本次变更是否保持 ChatService 既有契约：事件流隔离、落盘时机、审批协议、spawn 参数与 --resume 语义"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对 model 导出 struct 变更后 frontend/wailsjs 三处同步是否完整，具名 string 别名坑是否规避"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核对错误码三处同步与日志规范；检查是否有新增错误码未登记"}
+{"file": "docs/spec/browser-channel.md", "reason": "核对事件经 EventSink 投递、applySink 覆盖与 WSHub seq 锁序未被破坏，浏览器通道能收到新增事件载荷"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "核对成本不重复计数不变量未被破坏，M4 数据源未被误改"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核对 E2E 用例是否使用语义锚、mock 单一数据源与 wailsjs 生成前置链"}
+{"file": "docs/spec/test-stability.md", "reason": "核对新增测试是否引入 sleep/mtime/固定端口等 flaky 源，以及前端重链路用例超时兜底"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对新增代码是否有对应单测且满足分层覆盖率门禁"}
+{"file": ".trellis/tasks/12-07-acp-aichat-research/research/acp-mult-agent-orchestration-research.md", "reason": "核对实现是否符合 P0 边界（不换传输、不改 AiFunctionService）与 ACP 子会话语义"}
+{"file": ".trellis/tasks/12-07-acp-aichat-research/research/workbench-migration-roadmap.excalidraw.json", "reason": "核对实现是否严格落在 P0 层，未越界到 P1 委派或 P2 多 provider"}
