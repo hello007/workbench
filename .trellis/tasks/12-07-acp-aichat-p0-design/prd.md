@@ -27,6 +27,8 @@
 
 四个高价值问题已按一问一答形式收敛，结论全部为 A：父子会话用纯运行时投影（Q1）、能力协商扩展 `ChatCliInfo`（Q2）、`ChatTaskState` 增 `workState` 五态 + `stopReason`（Q3）、成本口径仅定义不变量与注入样例测试（Q4）。
 
+**落地定性（复核补记）**：P0 已落地的部分是**契约预埋**——结构/字段/统一出口/单测齐备，但生产路径中 9 处 `emitChatTaskEvent` 调用的 sessionID 恒等于 chatSessionID，`announceSubagent` 不会被触发，`chat-task:subagent` 在普通对话中不发出、`ChatService.subagents` 恒空；能力字段 `subagents` 按「本仓已接入」口径保守标 false。这是与「P0 无真实委派来源」一致的预期形态，**不得伪造子会话来源让事件发出**。P1 接真实委派工具面后才由工具面触发公告，届时父子会话能力进入生产路径。
+
 ## 2. Goal
 
 在不替换现有推理通道、不引入 ACP 传输、不改变 `AiFunctionService` 的前提下，设计一套低风险、可增量落地的 P0 契约：让 WorkBench 的 AI 对话具备表达子会话公告、父子关系、子会话事件流、工作态与停止原因的能力，并为后续 P1 的委派工具面（`delegate_task`）与幂等 requestId 留出扩展点。
@@ -168,8 +170,8 @@
 |---|---|
 | 服务端 | `GetChatTaskState`/`ListChatActiveTasks` 查无的轮次统一表达为 `unknown`（新增查询入口而非改旧方法返回 nil 语义，具体由实现阶段定） |
 | 前端 | `restoreChatTaskState()` 收到 `unknown` 保留"状态未知，可重试查询"占位，不直接清态；历史子会话公告与能力态不重建 |
-| 浏览器通道 | `WSHub.resume` 补发的历史 `chat-task:*` 帧（带 seq）只重建事件流，不推进状态机；P0 不改 `Emit`/seq 锁序，仅要求事件载荷带 `sessionId` + `workState` |
-| 验证点 | 事件恢复测试：断线前 `running`/`requires_action`，重连后不得当作当前态；补发帧序号单调、状态机不回退 |
+| 浏览器通道 | `WSHub.resume` 补发的历史 `chat-task:*` 帧只重建事件流，不推进状态机；P0 不改 `Emit`/seq 锁序，改为在 ChatService 事件载荷层分配 per-task 单调业务序号 `eventSeq`（`ChatTaskState.eventSeq` 回传基准）。前端按序号判别：`<= 基准` 忽略历史补发、`> 基准` 的真实增量应用并推进、`回退` 视为新纪元；事件另带 `sessionId` + `workState` |
+| 验证点 | 事件恢复测试：断线前 `running`/`requires_action` 重连后不得当当前态；补发帧序号单调、状态机不回退；**重连后的真实增量不得因 unknown 占位被一律忽略** |
 
 ### 9.6 成本不重复计数
 
@@ -177,14 +179,14 @@
 |---|---|
 | 不变量 | 祖先/父成本视为已含后代，消费面禁止把子成本再加到父；上下文 used/size 不跨会话累加 |
 | P0 边界 | 不新增成本字段、不改 `dashboard-metrics.md` M4 数据源；`ChatTaskRunResult` 保持现状 |
-| 测试 | 注入父子样例事件做聚合断言，验证"父成本不因包含子成本而翻倍"；显式标注 P0 无真实成本可重复计，避免空跑假绿 |
+| 测试 | **可证伪断言**：构造含 `total_cost_usd`（如 0.75）的 result 行并先断言注入成功，注入带高额 usage 的子会话样例事件；随后断言 done/公告载荷无成本字段与成本数值、父轮 ContextTokens 不累加子 usage。仅断言「载荷本来就没有这些字段」属空跑假绿，禁止；显式标注 P0 无真实成本可重复计 |
 | 验证点 | 后端单测断言聚合口径；P1 接真实委派时复用同一不变量 |
 
 ## 10. 技术方案：跨层契约同步清单
 
 | 同步项 | 本 P0 是否触发 | 触发条件 | 同步动作 |
 |---|---|---|---|
-| `model/` 导出 struct | **触发** | `ChatCliInfo` 增 `capabilities`、`ChatTaskState` 增 `workState`/`stopReason` | 字段只用基础类型；新增具名 struct 若有 App 暴露则复核 models.ts 别名 |
+| `model/` 导出 struct | **触发** | `ChatCliInfo` 增 `capabilities`、`ChatTaskState` 增 `workState`/`stopReason`/`sessionId`/`eventSeq`、`ChatTaskRunResult` 增 `eventSeq` | 字段只用基础类型；新增具名 struct 若有 App 暴露则复核 models.ts 别名 |
 | App 方法签名 | 不触发 | 复用 `DiscoverChatClis()`、`ListChatActiveTasks()` 等既有方法 | 方法签名文本不变；实现阶段复核不得新增无谓 RPC |
 | `frontend/wailsjs/` 三处 | **触发** | 上述两个 struct 字段变更 | 同步 `App.js`、`App.d.ts`、`models.ts` 中的 `ChatCliInfo` 与 `ChatTaskState`；禁用具名 string 规避别名坑 |
 | 错误码三处 | 不触发（待复核） | 若实现阶段新增子会话相关错误码 | 同步 `model/app_error.go` 常量表 + `frontend/src/utils/error.js` `ErrorCode`/`WARNING_CODES` + `docs/spec/logging-and-errors.md` |
