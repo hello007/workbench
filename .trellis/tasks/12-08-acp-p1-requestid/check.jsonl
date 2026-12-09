@@ -1,0 +1,10 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "检查 ChatService 事件链、P0 子会话投影契约与成本不变量是否被 P1 实现破坏，尤其公告先行、workState/stopReason 与 eventSeq 语义"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/prd.md", "reason": "对照八项已确认决策与验收标准逐条核验实现是否越界或漏项"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/research/p1-backend-tool-surface.md", "reason": "核验工具面参数、审批协议、幂等表、级联取消与跨层同步判定的取证结论是否被实现违反"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/research/p1-frontend-entry-and-e2e.md", "reason": "核验前端入口、问题卡片应答路由、E2E 语义锚与 mock 数据源是否按取证结论落地"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "检查 App 签名与 model struct 变更是否同步 wailsjs 三处，具名 string 类型是否误用，Wails 事件监听是否精准注销"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "检查新增错误码三处同步、日志使用 log/slog、service 事件是否经 EventSink，以及错误码分流是否正确"}
+{"file": "docs/spec/browser-channel.md", "reason": "检查浏览器通道 RPC 可见性、事件 sink 注入与上行边界，防止浏览器通道静默丢事件或越权"}
+{"file": "docs/spec/e2e-testing.md", "reason": "检查 E2E 是否使用语义锚、单一 mock 数据源、无 waitForTimeout/硬编码下标，新增 spec 目录是否同步 vitest exclude"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "检查新增后端与前端代码的测试覆盖率是否满足分层门禁"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "检查子会话成本与上下文 token 是否未进入父/M4 汇总，防止指标重复计数"}

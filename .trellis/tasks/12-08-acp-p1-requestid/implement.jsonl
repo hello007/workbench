@@ -1,0 +1,11 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "ChatService 进程模型、chat-task:* 事件链、§11 P0 子会话投影契约（父子映射/eventSeq/workState/stopReason/sessionId/成本不变量）是 P1 全部改造的基线，必须逐条遵守"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/prd.md", "reason": "P1 已收敛的八项决策、技术方案、ADR 与验收标准，实现子代理以此为实现契约"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/research/p1-backend-tool-surface.md", "reason": "后端工具面取证：--mcp-config 先例、control 通道边界、requestId 幂等表推导、子会话进程模型、成本取数、跨层同步判定与未确认项"}
+{"file": ".trellis/tasks/12-08-acp-p1-requestid/research/p1-frontend-entry-and-e2e.md", "reason": "前端入口、分桶渲染、问题卡片应答路径、E2E 语义锚与 mock 单一数据源取证，含现有下标断言冲突点"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "新增 App 方法与 model 导出 struct 须同步 wailsjs 三处；具名 string 类型别名坑；Wails 事件多组件共听注销；浏览器通道契约"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "新增 E_CHAT_DELEGATE_CONFLICT / E_CHAT_DELEGATE_NOT_FOUND 须三处同步；service 事件走 EventSink、禁直调 runtime.EventsEmit"}
+{"file": "docs/spec/browser-channel.md", "reason": "新增委派方法须评估 RPCHiddenMethods；WS 上行边界；service 事件经 EventSink；applySink 新带事件 service 条件"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 从 fixtures.js 引入、mock 单一数据源、禁 waitForTimeout、语义锚 data-panel-id/data-action、禁硬编码下标与新增 spec 目录同步 vitest test.exclude"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "输入底栏委派按钮与子会话分组渲染须遵守前端视觉与语义锚约定，禁新增 el-dialog 工具入口"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 成本口径来自 AiTaskHistoryService.Stats；P1 子成本只展示不进父/M4 汇总，须与此文档口径一致"}
+{"file": "docs/spec/test-stability.md", "reason": "测试禁隐式依赖外部状态；E2E 长链路用例超时与守卫写法，避免新增用例引入偶发挂"}
