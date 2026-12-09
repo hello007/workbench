@@ -39,6 +39,17 @@ func main() {
 		os.Exit(0)
 	}
 
+	// --mcp-bridge 隐藏子命令：以 stdio MCP server 形态运行（ACP P1 工具面）。
+	// 由主进程经 --mcp-config 注入 claude，claude 再拉起本进程；仅处理 stdin
+	// JSON-RPC 行，不启动 GUI / HTTP 服务，退出码即 stdio 循环结果。
+	if len(os.Args) > 1 && os.Args[1] == "--mcp-bridge" {
+		if err := service.RunChatMcpBridge(); err != nil {
+			slog.Error("mcp bridge exited with error", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// 手动解析 --serve / --listen（与既有 --version 的手动解析风格一致，
 	// 规避 flag 包对未知参数报错退出的风险，保证桌面模式参数行为不变）
 	serveMode := false

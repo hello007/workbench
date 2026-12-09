@@ -72,6 +72,9 @@ const (
 	ErrCodeChatInProgress      = "E_CHAT_IN_PROGRESS"       // 该会话已有对话进行中，本轮拒绝（warning；持续会话模型下 RunChat 已不再产生，常量保留给潜在调用方）
 	ErrCodeChatEmptyPrompt     = "E_CHAT_EMPTY_PROMPT"      // 对话内容为空（warning）
 	ErrCodeChatProcessLimit    = "E_CHAT_PROCESS_LIMIT"     // 同时活跃的对话会话进程已达上限，新会话无法启动（warning）
+	// P1 委派域（阶段 7 须同步 frontend/src/utils/error.js ErrorCode/WARNING_CODES）
+	ErrCodeChatDelegateConflict = "E_CHAT_DELEGATE_CONFLICT"  // 同一 requestId 的委派参数与既有工作冲突（warning）
+	ErrCodeChatDelegateNotFound = "E_CHAT_DELEGATE_NOT_FOUND" // 按 requestId / childSessionId 查无委派工作（warning）
 
 	// 进程管理域（工具箱·进程管理）
 	ErrCodeProcessEnumFailed   = "E_PROCESS_ENUM_FAILED"   // 进程枚举命令执行失败（error）

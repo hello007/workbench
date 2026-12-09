@@ -217,6 +217,8 @@ func NewAppServices(ctx context.Context, dataDir string, isDev bool) *AppService
 	// AI 对话服务（AI 对话工作台「AI 对话」页：会话索引 + 每会话消息文件，
 	// 独立 data/ai_chat/ 目录不与其他 service 数据交叉）
 	s.chatSvc = service.NewChatService(ctx, filepath.Join(dataDir, "ai_chat"))
+	// ACP P1：仅生产装配打开委派工具面；新 ChatService 单测默认关闭（零 IPC 副作用）。
+	s.chatSvc.EnableDelegation()
 
 	// skillDiscoverySvc 注入对话目录清单：AI 对话面板 / 补全需要发现对话目录下的
 	// .claude/skills（真实 claude 以该 cwd 启动可见）。setter 注入规避构造顺序——

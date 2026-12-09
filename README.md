@@ -257,6 +257,7 @@ WorkBench 基于 **Wails + Vue 3** 构建，前后端同仓：Go 负责文件系
   - 纯文本模板（本目录 / 全局两组 + 管理弹窗增删改，点击整段填入输入框可再修改）。
   - 执行配置持久化记忆：权限模式六档（default / acceptEdits / plan / auto / dontAsk / bypassPermissions）、模型选择、启动命令（PATH 候选 + 指定 exe 路径，需兼容 claude headless 协议）。
   - 后端 ChatService 独立持久化 `data/ai_chat/`（会话 / 消息 / 目录 / 模板 / 配置），provider 接口预留多 CLI 接入。
+  - **对话内委派（后端基础设施，阶段 1–2）** — AI 对话的 `claude` 进程经 `--mcp-config` 接入本地 stdio MCP bridge，暴露 `delegate_task` / `task_status` / `task_cancel` 三个工具：模型可发起独立子会话处理拆分出的子任务，子会话复用既有进程槽位与空闲回收，不继承父会话上下文；父轮取消仅级联「排队中或待审批」的直接子任务，孙辈继续运行。委派以调用方稳定 `requestId` 做内存幂等：同参重试返回同一工作、参数冲突返回 `E_CHAT_DELEGATE_CONFLICT`、查无返回 `E_CHAT_DELEGATE_NOT_FOUND`、槽位触顶返回 `E_CHAT_PROCESS_LIMIT`。当前仅后端通道就绪，前端委派入口、事件二维判别与成本隔离展示随后续阶段接入。
 
 ### 终端与交互
 
@@ -352,6 +353,10 @@ wails build -tags webkit2_41
 
 # 查看版本与构建时间
 ./workbench --version
+
+# 内部子命令：以 stdio MCP server 形态运行（由 AI 对话进程经 --mcp-config 自动拉起，
+# 普通用户无需手动调用）
+./workbench --mcp-bridge
 ```
 
 首次启动会自动生成访问令牌，可在桌面端「设置 → 网络访问」查看、复制或重新生成。

@@ -163,20 +163,21 @@ type chatTurnRuntime struct {
 // 全部轮次（运行中插话 = 追加排队，前序轮 result 后依序写入 stdin）。
 // spawn 参数（权限模式/模型）为启动快照：变更且空闲时优雅重启，忙时沿用旧值。
 type chatSessionRuntime struct {
-	chatSessionID   string
-	cwd             string // 会话工作目录快照（transcript 定位等启动后消费）
-	permissionMode  string // spawn 参数快照
-	modelName       string // spawn 参数快照
-	launcher        string // spawn 参数快照（启动命令配置；空 = 默认 claude）
-	proc            chatProcess
-	stdin           io.WriteCloser
-	ctx             context.Context
-	cancel          context.CancelFunc
-	queue           []*chatTurnRuntime // Go 侧排队轮次（FIFO，前序轮 result 后才写 stdin，可取消）
-	executing       *chatTurnRuntime   // 当前执行轮（nil = 空闲）
-	claudeSessionID string             // claude 会话 id：spawn 时预载会话元数据（respawn --resume 依据），init/result 事件刷新；兼作 chat-question 声明注入判定（空 = claude 会话首条消息）
-	lastActive      time.Time          // 最近轮次活动时刻（空闲回收起算）
-	semRelease      sync.Once          // 进程槽位归还单次保护（pump 收尾与 spawn 失败清理双路径）
+	chatSessionID      string
+	eventChatSessionID string // 事件投影父会话 id：普通会话空（等价自身），子会话为父会话 id
+	cwd                string // 会话工作目录快照（transcript 定位等启动后消费）
+	permissionMode     string // spawn 参数快照
+	modelName          string // spawn 参数快照
+	launcher           string // spawn 参数快照（启动命令配置；空 = 默认 claude）
+	proc               chatProcess
+	stdin              io.WriteCloser
+	ctx                context.Context
+	cancel             context.CancelFunc
+	queue              []*chatTurnRuntime // Go 侧排队轮次（FIFO，前序轮 result 后才写 stdin，可取消）
+	executing          *chatTurnRuntime   // 当前执行轮（nil = 空闲）
+	claudeSessionID    string             // claude 会话 id：spawn 时预载会话元数据（respawn --resume 依据），init/result 事件刷新；兼作 chat-question 声明注入判定（空 = claude 会话首条消息）
+	lastActive         time.Time          // 最近轮次活动时刻（空闲回收起算）
+	semRelease         sync.Once          // 进程槽位归还单次保护（pump 收尾与 spawn 失败清理双路径）
 }
 
 // chatApproval 待应答的工具授权请求（claude control_request/can_use_tool）。
@@ -219,14 +220,19 @@ type ChatService struct {
 	sinkHolder            // 事件出口持有器（chat-task:*/chat-approval:* 事件推送），构造注入 + serve 模式经 SetEventSink 切换
 	dataDir        string // 存储根目录 data/ai_chat/
 	mu             sync.Mutex
-	sessions       map[string]*chatSessionRuntime // 常驻进程注册表（chatSessionID → 运行时）
-	turns          map[string]*chatTurnRuntime    // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
-	approvals      map[string]*chatApproval       // 待应答审批（requestID → 审批）
-	subagents      map[string]string              // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
-	eventSeqs      map[string]int                 // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
-	eventEmitMu    sync.Mutex                     // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
-	procSem        chan struct{}                  // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
-	processFactory chatProcessFactory             // 子进程工厂（测试注入 fake）
+	sessions       map[string]*chatSessionRuntime   // 常驻进程注册表（chatSessionID → 运行时）
+	turns          map[string]*chatTurnRuntime      // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
+	approvals      map[string]*chatApproval         // 待应答审批（requestID → 审批）
+	subagents      map[string]string                // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
+	delegations    map[string]*chatDelegationRecord // P1 委派幂等表（requestId → 工作记录），纯内存态、不落盘
+	eventSeqs      map[string]int                   // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
+	eventEmitMu    sync.Mutex                       // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
+	procSem        chan struct{}                    // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
+	processFactory chatProcessFactory               // 子进程工厂（测试注入 fake）
+	mcpIPCs        map[string]*chatMcpIPCServer     // P1 本地 MCP bridge 回环端点（父会话 id → 端点，懒启动，跨会话不串）
+	// delegationEnabled P1 委派工具面开关：仅生产装配打开；测试默认关闭，
+	// 不启动 IPC 监听（防 goleak 门禁拦截无 close 的存量测试）。
+	delegationEnabled bool
 
 	// 生命周期参数（构造时从全局默认取值快照；测试注入短时限改实例字段，
 	// 不改全局 var——watchdog goroutine 与测试 defer 恢复全局变量存在竞态窗口）
@@ -244,9 +250,11 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		turns:          make(map[string]*chatTurnRuntime),
 		approvals:      make(map[string]*chatApproval),
 		subagents:      make(map[string]string),
+		delegations:    make(map[string]*chatDelegationRecord),
 		eventSeqs:      make(map[string]int),
 		procSem:        make(chan struct{}, chatMaxConcurrent),
 		processFactory: newExecChatProcess,
+		mcpIPCs:        make(map[string]*chatMcpIPCServer),
 		idleTimeout:    chatIdleTimeout,
 		turnTimeout:    chatTurnTimeout,
 		scanInterval:   chatIdleScanInterval,
@@ -258,6 +266,14 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 // setProcessFactory 注入进程工厂（测试用，生产走构造默认值）。
 func (s *ChatService) setProcessFactory(f chatProcessFactory) {
 	s.processFactory = f
+}
+
+// EnableDelegation 打开 P1 委派工具面（仅生产装配调用）。打开后首个会话进程
+// spawn 时懒启动本地 MCP bridge IPC 端点；测试构造默认关闭，零 IPC 副作用。
+func (s *ChatService) EnableDelegation() {
+	s.mu.Lock()
+	s.delegationEnabled = true
+	s.mu.Unlock()
 }
 
 // ===== ACP 风格子会话投影（纯运行时态，不落盘）=====
@@ -288,6 +304,21 @@ func chatStopReasonForWorkState(workState, stopReason string) string {
 		return ""
 	}
 	return stopReason
+}
+
+// chatRuntimeEventSessionIDs 返回事件投递的 (chatSessionId, sessionId) 维度。
+// 普通会话两值相同；子会话 chatSessionId 为父会话、sessionId 为子会话自身，
+// 由 emitChatTaskEvent 统一出口在首个子事件时完成父子公告与序号分配。
+// 调用方持 s.mu 读取快照、出锁后投递，避免在事件出口内层重入 s.mu。
+func chatRuntimeEventSessionIDs(rt *chatSessionRuntime) (string, string) {
+	if rt == nil {
+		return "", ""
+	}
+	parent := rt.eventChatSessionID
+	if parent == "" {
+		parent = rt.chatSessionID
+	}
+	return parent, rt.chatSessionID
 }
 
 // subagentAnnouncement 构造公告载荷（纯函数，不含事件投递）。
@@ -943,6 +974,25 @@ const chatQuestionPreamble = `【交互环境说明】你运行在非交互对�
 //     审批静默自动拒绝**（无任何报错，CLI 直接走 permission_denied，模型自行放弃），
 //     参数组装必须单点维护、禁止在任何调用点旁路重建参数。
 func buildChatArgs(resumeSessionID, permissionMode, modelName string) []string {
+	return buildChatArgsBase(resumeSessionID, permissionMode, modelName)
+}
+
+// buildChatArgsWithMCP 在基础参数上追加 --mcp-config <内联 JSON>。
+// mcpConfig 为空时不追加（普通对话/既有测试零影响）；非空时按 AI 功能域先例
+// （service/ai_function.go:1683）原样作为内联 JSON 参数追加。Spike 已验证该参数
+// 与长驻 stream-json + --permission-prompt-tool stdio 三者兼容。
+// 注意：--mcp-config 需在参数列表末尾追加，避免与 --resume/--model 等成对参数混淆。
+func buildChatArgsWithMCP(resumeSessionID, permissionMode, modelName, mcpConfig string) []string {
+	args := buildChatArgsBase(resumeSessionID, permissionMode, modelName)
+	if strings.TrimSpace(mcpConfig) != "" {
+		args = append(args, "--mcp-config", mcpConfig)
+	}
+	return args
+}
+
+// buildChatArgsBase 参数组装唯一真相源（buildChatArgs 与 buildChatArgsWithMCP
+// 共用），避免复制粘贴导致审批协议开关漂移。
+func buildChatArgsBase(resumeSessionID, permissionMode, modelName string) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
 	if resumeSessionID != "" {
 		args = append(args, "--resume", resumeSessionID)
@@ -1087,13 +1137,14 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 	}
 	rt.queue = append(rt.queue, turn)
 	s.turns[turn.id] = turn
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 	s.emitChatTaskEvent("chat-task:queued", map[string]any{
 		"taskId":        turn.id,
-		"chatSessionId": chatSessionID,
-		"sessionId":     chatSessionID,
+		"chatSessionId": eventChatSessionID,
+		"sessionId":     eventSessionID,
 		"workState":     model.ChatWorkStateWaiting,
-	}, chatSessionID, chatSessionID)
+	}, eventChatSessionID, eventSessionID)
 
 	s.mu.Lock()
 	if rt.proc == nil {
@@ -1113,6 +1164,7 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 			}
 			queued := rt.queue
 			rt.queue = nil
+			eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 			for _, t := range queued {
 				delete(s.turns, t.id)
 			}
@@ -1129,10 +1181,10 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 					continue
 				}
 				s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
-					TaskID: t.id, ChatSessionID: t.chatSessionID, SessionID: t.chatSessionID,
+					TaskID: t.id, ChatSessionID: eventChatSessionID, SessionID: eventSessionID,
 					WorkState: model.ChatWorkStateIdle, Error: failErr.Error(),
 					StopReason: model.ChatStopReasonError,
-				}, t.chatSessionID, t.chatSessionID)
+				}, eventChatSessionID, eventSessionID)
 			}
 			return "", failErr
 		}
@@ -1156,6 +1208,12 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 //
 // 幂等：重复取消直接返回 true，不重复发 interrupt、不重复 emit done。
 func (s *ChatService) CancelChatTask(taskID string) bool {
+	return s.cancelChatTask(taskID, true)
+}
+
+// cancelChatTask 取消轮次内部实现。cascade=false 用于父取消级联的直接子：
+// 被级联的子轮次不再递归取消其自己的直接子（「不等待的后代继续」契约）。
+func (s *ChatService) cancelChatTask(taskID string, cascade bool) bool {
 	s.mu.Lock()
 	turn, ok := s.turns[taskID]
 	if !ok {
@@ -1170,6 +1228,11 @@ func (s *ChatService) CancelChatTask(taskID string) bool {
 	turn.canceled = true
 	rt := s.sessions[turn.chatSessionID]
 	executing := rt != nil && rt.executing == turn
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
+	if rt == nil {
+		eventChatSessionID, eventSessionID = turn.chatSessionID, turn.chatSessionID
+	}
+	parentForCascade := turn.chatSessionID
 	if !executing {
 		// 排队中：从队列摘除并出锁后发 done
 		if rt != nil {
@@ -1185,13 +1248,18 @@ func (s *ChatService) CancelChatTask(taskID string) bool {
 		s.mu.Unlock()
 		s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 			TaskID:        taskID,
-			ChatSessionID: turn.chatSessionID,
-			SessionID:     turn.chatSessionID,
+			ChatSessionID: eventChatSessionID,
+			SessionID:     eventSessionID,
 			WorkState:     model.ChatWorkStateIdle,
 			Canceled:      true,
 			Error:         "已取消（排队中）",
 			StopReason:    model.ChatStopReasonCancelled,
-		}, turn.chatSessionID, turn.chatSessionID)
+		}, eventChatSessionID, eventSessionID)
+		s.finishDelegationForTurn(rt, taskID, "", true, "已取消（排队中）")
+		if cascade {
+			// 父轮取消：仅级联排队中或 requires_action 的直接子（孙辈不等待）。
+			s.cancelWaitingDirectSubagents(parentForCascade)
+		}
 		return true
 	}
 	// 执行中：发 interrupt 中断当前轮（CLI 回执后 result 收尾）
@@ -1203,6 +1271,19 @@ func (s *ChatService) CancelChatTask(taskID string) bool {
 			Logger().Warn("send chat interrupt failed", "task", taskID, "err", err)
 		}
 	}
+	// 被级联的直接子（cascade=false）：未决审批立即经既有 settleApprovals
+	// deny 并发出 chat-approval:cancelled，不等待 CLI result 才撤前端弹窗
+	//（归档 PRD 9.3「审批取消」契约）。父轮自身取消仍由 finishExecutingTurn
+	// 在 result 收尾时 deny，保持既有公共取消行为不变。
+	if !cascade {
+		s.settleApprovals(rt.chatSessionID, taskID, "子任务已取消，未决审批已失效")
+	}
+	// 执行中的父轮取消：未决审批由 finishExecutingTurn 的 settleApprovals
+	// 自动 deny；此处只级联等待中的直接子，并立即回填幂等表（不等待 result）。
+	if cascade {
+		s.cancelWaitingDirectSubagents(parentForCascade)
+	}
+	s.finishDelegationForTurn(rt, taskID, "", true, "已取消")
 	return true
 }
 
@@ -1318,6 +1399,8 @@ func (s *ChatService) CloseAll() {
 	for _, rt := range s.sessions {
 		rts = append(rts, rt)
 	}
+	ipcs := s.mcpIPCs
+	s.mcpIPCs = make(map[string]*chatMcpIPCServer)
 	s.mu.Unlock()
 	for _, rt := range rts {
 		if rt.cancel != nil {
@@ -1326,6 +1409,10 @@ func (s *ChatService) CloseAll() {
 		if rt.proc != nil {
 			rt.proc.Kill()
 		}
+	}
+	// P1：关闭全部本地 MCP bridge 回环端点（幂等，多次 CloseAll 安全）
+	for _, ipc := range ipcs {
+		ipc.close()
 	}
 }
 
@@ -1425,7 +1512,31 @@ func parseChatStreamLine(line string) (kind chatStreamKind, text, sessionID stri
 // 启动成功后拉起 stdout 泵与会话 watchdog。
 func (s *ChatService) spawnSessionProcess(rt *chatSessionRuntime, cwd, launchName string, launchPrefixArgs []string) error {
 	ctx, cancel := context.WithCancel(s.ctx)
-	proc := s.processFactory(ctx, launchName, append(launchPrefixArgs, buildChatArgs(rt.claudeSessionID, rt.permissionMode, rt.modelName)...), cwd)
+	// P1：本地 MCP bridge 的 IPC 端点懒启动（首个会话进程 spawn 时才建监听），
+	// 注入 --mcp-config 让模型可调用 delegate_task / task_status / task_cancel。
+	// 仅生产装配（delegationEnabled）启用；测试默认关闭，零 IPC 副作用。
+	// 启动失败仅 Warn 降级为无工具面的普通对话，不阻断现有 chat 链路。
+	mcpConfig := ""
+	if s.delegationEnabled {
+		// 按当前会话 id 键控：普通会话以自身为父，子会话以子 id 为父
+		//（孙辈应投影到子会话），每个 claude 进程挂独立 token/端点的 bridge。
+		parentID := rt.chatSessionID
+		ipc := s.mcpIPCs[parentID]
+		if ipc == nil {
+			var ipcErr error
+			ipc, ipcErr = s.startChatMcpIPCForParent(parentID)
+			if ipcErr != nil {
+				Logger().Warn("start chat mcp ipc failed, delegation tool unavailable", "err", ipcErr)
+			} else {
+				s.mcpIPCs[parentID] = ipc
+			}
+		}
+		if ipc != nil {
+			mcpConfig = ipc.injectMCPConfig()
+		}
+	}
+	chatArgs := buildChatArgsWithMCP(rt.claudeSessionID, rt.permissionMode, rt.modelName, mcpConfig)
+	proc := s.processFactory(ctx, launchName, append(launchPrefixArgs, chatArgs...), cwd)
 	stdout, err := proc.StdoutPipe()
 	if err != nil {
 		cancel()
@@ -1477,6 +1588,7 @@ func (s *ChatService) advanceSession(rt *chatSessionRuntime) error {
 		claudeText = chatQuestionPreamble + "\n\n" + turn.prompt
 	}
 	chatSessionID, taskID, prompt := turn.chatSessionID, turn.id, turn.prompt
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 
 	// started 必须先于 stdin 写入投递：output 事件由 pumpSession 独立 goroutine
@@ -1486,10 +1598,10 @@ func (s *ChatService) advanceSession(rt *chatSessionRuntime) error {
 	// started 表示「本轮开始执行」（与排队态 queued 的分界），不承诺 stdin 已落盘。
 	s.emitChatTaskEvent("chat-task:started", map[string]any{
 		"taskId":        taskID,
-		"chatSessionId": chatSessionID,
-		"sessionId":     chatSessionID,
+		"chatSessionId": eventChatSessionID,
+		"sessionId":     eventSessionID,
 		"workState":     model.ChatWorkStateRunning,
-	}, chatSessionID, chatSessionID)
+	}, eventChatSessionID, eventSessionID)
 
 	if err := writeChatStdinLine(stdin, chatUserStdinLine(claudeText)); err != nil {
 		// stdin 写入失败视为进程已死：该轮失败收尾（done 事件），错误同步返回给调用方，
@@ -1643,15 +1755,16 @@ func (s *ChatService) handleTurnText(rt *chatSessionRuntime, text string) {
 		return
 	}
 	turn.reply.WriteString(text)
-	taskID, chatSessionID := turn.id, turn.chatSessionID
+	taskID := turn.id
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 	s.emitChatTaskEvent("chat-task:output", map[string]any{
 		"taskId":        taskID,
-		"chatSessionId": chatSessionID,
-		"sessionId":     chatSessionID,
+		"chatSessionId": eventChatSessionID,
+		"sessionId":     eventSessionID,
 		"workState":     model.ChatWorkStateRunning,
 		"text":          text,
-	}, chatSessionID, chatSessionID)
+	}, eventChatSessionID, eventSessionID)
 }
 
 // handleTurnThinking 推送模型思考增量到当前执行轮（chat-task:output 带
@@ -1668,16 +1781,17 @@ func (s *ChatService) handleTurnThinking(rt *chatSessionRuntime, text string) {
 		s.mu.Unlock()
 		return
 	}
-	taskID, chatSessionID := turn.id, turn.chatSessionID
+	taskID := turn.id
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 	s.emitChatTaskEvent("chat-task:output", map[string]any{
 		"taskId":        taskID,
-		"chatSessionId": chatSessionID,
-		"sessionId":     chatSessionID,
+		"chatSessionId": eventChatSessionID,
+		"sessionId":     eventSessionID,
 		"workState":     model.ChatWorkStateRunning,
 		"text":          text,
 		"thinking":      true,
-	}, chatSessionID, chatSessionID)
+	}, eventChatSessionID, eventSessionID)
 }
 
 // registerApproval 注册工具授权审批并推送前端弹窗事件（chat-approval:request）。
@@ -1731,6 +1845,7 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 	canceled, timedOut := turn.canceled, turn.timedOut
 	reply, turnID := turn.reply.String(), turn.id
 	claudeSessionID, chatSessionID := turn.claudeSessionID, rt.chatSessionID
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 
 	// 上下文用量：锁外读 transcript 末条 usage（慢 IO，不持 s.mu；
@@ -1739,8 +1854,8 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 
 	result := model.ChatTaskRunResult{
 		TaskID:          turnID,
-		ChatSessionID:   chatSessionID,
-		SessionID:       chatSessionID,
+		ChatSessionID:   eventChatSessionID,
+		SessionID:       eventSessionID,
 		WorkState:       model.ChatWorkStateIdle,
 		ClaudeSessionID: claudeSessionID,
 		Reply:           reply,
@@ -1790,7 +1905,10 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 	// 该轮未决审批自动拒绝（轮已结束，CLI 侧解除阻塞，前端撤弹窗）
 	s.settleApprovals(chatSessionID, turnID, "该轮对话已结束，审批请求已失效")
 
-	s.emitChatTaskEvent("chat-task:done", result, chatSessionID, chatSessionID)
+	// 子会话终态回填幂等表（done/failed/cancelled），与真实轮次联动。
+	s.finishDelegationForTurn(rt, turnID, reply, canceled, result.Error)
+
+	s.emitChatTaskEvent("chat-task:done", result, eventChatSessionID, eventSessionID)
 }
 
 // finishAbnormalTurn stdin 写入失败（进程已死）时执行轮尚未真正开始的失败收尾：
@@ -1810,15 +1928,17 @@ func (s *ChatService) finishAbnormalTurn(rt *chatSessionRuntime, turn *chatTurnR
 		rt.executing = nil
 	}
 	delete(s.turns, turn.id)
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
+	s.finishDelegationForTurn(rt, turn.id, "", false, err.Error())
 	s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 		TaskID:        turn.id,
-		ChatSessionID: turn.chatSessionID,
-		SessionID:     turn.chatSessionID,
+		ChatSessionID: eventChatSessionID,
+		SessionID:     eventSessionID,
 		WorkState:     model.ChatWorkStateIdle,
 		Error:         err.Error(),
 		StopReason:    model.ChatStopReasonError,
-	}, turn.chatSessionID, turn.chatSessionID)
+	}, eventChatSessionID, eventSessionID)
 }
 
 // persistTurnResult 落盘本轮结果（锁外：appendMessages/updateSessionMeta 内部
@@ -1903,17 +2023,20 @@ func (s *ChatService) sessionProcessExit(rt *chatSessionRuntime) {
 		delete(s.turns, t.id)
 	}
 	cancel := rt.cancel
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
 	s.mu.Unlock()
 
+	const exitErr = "对话进程已退出，排队任务未执行"
 	for _, t := range queued {
+		s.finishDelegationForTurn(rt, t.id, "", false, exitErr)
 		s.emitChatTaskEvent("chat-task:done", model.ChatTaskRunResult{
 			TaskID:        t.id,
-			ChatSessionID: t.chatSessionID,
-			SessionID:     t.chatSessionID,
+			ChatSessionID: eventChatSessionID,
+			SessionID:     eventSessionID,
 			WorkState:     model.ChatWorkStateIdle,
-			Error:         "对话进程已退出，排队任务未执行",
+			Error:         exitErr,
 			StopReason:    model.ChatStopReasonError,
-		}, t.chatSessionID, t.chatSessionID)
+		}, eventChatSessionID, eventSessionID)
 	}
 	s.settleApprovals(rt.chatSessionID, "", "对话进程已退出，审批请求已失效")
 	if cancel != nil {
