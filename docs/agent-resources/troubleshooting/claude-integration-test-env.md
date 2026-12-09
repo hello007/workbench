@@ -23,6 +23,28 @@ go test -tags=integration ./service/ -run TestIntegration_ClaudeLaunchWithJsonSc
 
 注意：父进程环境里可能已有 `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`（来自 shell 配置），**有地址无凭据**仍会触发本症状，不能用「地址已存在」判定凭据就绪。
 
+## 变体：从 Claude Code 会话内部 spawn claude 子进程
+
+同一 `Not logged in` 症状还有一个独立根因：**从 Claude Code 会话内部**（如本仓 agent 的 Bash 工具启动 Go/Python 驱动）spawn claude 子进程时，宿主注入的 `CLAUDECODE`、`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`、`CLAUDE_CODE_CHILD_SESSION` 等 `CLAUDECODE*` / `CLAUDE_CODE_*` 前缀变量会让子 CLI 走「宿主管控认证」，即使凭据已注入仍报未登录或 `401 not authorized`。WorkBench 独立 Go 进程 spawn 的正常桌面场景无此污染，但 agent 会话内做 Spike / 探针 / 集成测试时会遇到。
+
+**判定**：父进程 `env` 中存在 `CLAUDECODE` / `CLAUDE_CODE_*` 变量，且按上一节注入 settings env 后仍失败。
+
+**解法**：构造子进程环境时**剔除** `CLAUDECODE*` / `CLAUDE_CODE_*` 前缀变量，再显式注入 settings.json 的 `env` 段（同 key 以 settings 为准）。Go 示例见临时目录 Spike 驱动 `spike.go` 的 `cleanEnvironment()`；Python 示例：
+
+```python
+import os, json
+home = os.environ.get('USERPROFILE') or os.path.expanduser('~')
+cfg = json.load(open(os.path.join(home, '.claude', 'settings.json'), encoding='utf-8'))
+env = {k: v for k, v in os.environ.items()
+       if not k.startswith('CLAUDECODE') and not k.startswith('CLAUDE_CODE_')}
+env.update(cfg.get('env') or {})
+# subprocess.run([...], env=env)
+```
+
+验证（2026-12-09，ACP P1 工具面 Spike）：修正前三轮均 `Not logged in`；修正后同一命令真实调用成功，三问全部取证通过。
+
+> **agent 纪律**：在本仓从 agent 会话内 spawn claude CLI 子进程前，先查 `docs/agent-resources/index-troubleshooting.md`；发现上述宿主变量即按本节构造干净环境，不得把 `Not logged in` 直接判为凭据缺失。原始踩坑记录另见 `.trellis/tasks/archive/2026-10/10-22-agent-interactive-session/research/claude-cli-streaming-input.md:225`。
+
 ## 临时解法（agent 行动手册）
 
 集成测试已内置修复：启动 claude 前读取 settings.json 的 `env` 段并合并进子进程环境（同 key 以 settings 为准），仅在凭据缺失时 `t.Skip`。验证步骤：
