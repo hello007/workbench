@@ -1608,3 +1608,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 276: ACP P1 对话内委派与幂等 requestId 设计
+
+**Date**: 2026-12-09
+**Task**: ACP P1 对话内委派与幂等 requestId 设计
+**Branch**: `master`
+
+### Summary
+
+按 Trellis 流程新建任务并加载 brainstorm skill；读取 P0 PRD、ACP 调研报告、ai-chat-service §11 契约及 P0 审查四项遗留风险；并行完成后端工具面与前端入口/E2E 两项仓库取证并写入 research；一问一答收敛 Q1-Q8（均为 A）：MCP 工具面+Spike 前置、内存态 requestId 幂等、独立子会话进程+精确级联、requestId+eventSeq 二维判别、子问题按子会话应答、成本隔离只展示、对话内入口+语义锚、精确跨层同步+两错误码；完成 prd.md 技术方案与 ADR，整理 implement/check.jsonl 后激活任务；未写业务代码、未 commit/push；用户确认后提交设计文档并归档任务。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b4b9c6d2` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

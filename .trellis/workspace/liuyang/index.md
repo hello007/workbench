@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-5.md`
-- **Total Sessions**: 275
-- **Last Active**: 2026-12-08
+- **Total Sessions**: 276
+- **Last Active**: 2026-12-09
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-5.md` | ~1610 | Active |
+| `journal-5.md` | ~1643 | Active |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
 | `journal-2.md` | ~1959 | Archived |
@@ -33,6 +33,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 276 | 2026-12-09 | ACP P1 对话内委派与幂等 requestId 设计 | `b4b9c6d2` | `master` |
 | 275 | 2026-12-08 | ACP 子会话投影 P0 调研、设计与实现 | `fc3c554d`, `31fb82ce`, `7257a470`, `71b0040a`, `28fe21b2`, `bd577873` | `master` |
 | 274 | 2026-12-04 | 网址卡片标签并入标题行 | `501061d4` | `master` |
 | 273 | 2026-12-02 | 网址面板卡片信息密度优化 | `2206f1a0` | `master` |
