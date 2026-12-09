@@ -150,6 +150,7 @@ func (p *execChatProcess) ExitCode() int {
 type chatTurnRuntime struct {
 	id              string
 	chatSessionID   string          // 所属 WorkBench 会话 id
+	requestID       string          // P1 委派稳定键（普通父会话轮次恒空串）；GetChatTaskState 回传前端
 	prompt          string          // 用户原文（落盘用；claude stdin 写入见 advanceSession 的声明注入）
 	startedAt       time.Time       // stdin 写入时刻（轮超时起算）
 	reply           strings.Builder // 本轮 assistant 回复累积（持锁写）
@@ -323,8 +324,9 @@ func chatRuntimeEventSessionIDs(rt *chatSessionRuntime) (string, string) {
 
 // subagentAnnouncement 构造公告载荷（纯函数，不含事件投递）。
 // taskId 恒为空串：公告表达的是会话父子关系，不对应某一次对话轮次，
-// 前端按 childSessionId 对号，不按 taskId 分派。
-func subagentAnnouncement(parent, child string) map[string]any {
+// 前端按 childSessionId 对号，不按 taskId 分派。requestId 为该父子关系
+// 对应的委派稳定键（显式公告由 delegateTask 传入，自动公告由事件出口取）。
+func subagentAnnouncement(parent, child, requestID string) map[string]any {
 	return map[string]any{
 		"taskId":          "",
 		"chatSessionId":   parent,
@@ -332,6 +334,7 @@ func subagentAnnouncement(parent, child string) map[string]any {
 		"childSessionId":  child,
 		"parentSessionId": parent,
 		"workState":       model.ChatWorkStateRunning,
+		"requestId":       requestID,
 	}
 }
 
@@ -340,7 +343,7 @@ func subagentAnnouncement(parent, child string) map[string]any {
 // 仍在批次锁内连续投递公告与原事件，判定与投递不被并发切开；emit 时 s.mu 已释放。
 // 成环检测用 visited 集——映射若被污染成环，裸父链遍历会持 s.mu 死循环；
 // 冲突/成环均只 Warn 拒绝，不写映射、不发公告。
-func (s *ChatService) planSubagentAnnouncementLocked(parent, child string) map[string]any {
+func (s *ChatService) planSubagentAnnouncementLocked(parent, child, requestID string) map[string]any {
 	if parent == "" || child == "" || parent == child {
 		return nil
 	}
@@ -360,17 +363,17 @@ func (s *ChatService) planSubagentAnnouncementLocked(parent, child string) map[s
 		visited[p] = true
 	}
 	s.subagents[child] = parent
-	return subagentAnnouncement(parent, child)
+	return subagentAnnouncement(parent, child, requestID)
 }
 
 // announceSubagent 公告子会话，是父子映射的唯一写入口（事件出口与测试直接调用）。
 // 锁序恒为 eventEmitMu → s.mu → emitCurrent：判定、登记与投递在同一发射批次内，
 // 防止并发调用在「登记完成」与「公告投递」之间抢先投递子事件（公告先行契约）。
-func (s *ChatService) announceSubagent(parent, child string) {
+func (s *ChatService) announceSubagent(parent, child, requestID string) {
 	s.eventEmitMu.Lock()
 	defer s.eventEmitMu.Unlock()
 	s.mu.Lock()
-	announce := s.planSubagentAnnouncementLocked(parent, child)
+	announce := s.planSubagentAnnouncementLocked(parent, child, requestID)
 	s.mu.Unlock()
 	if announce != nil {
 		s.emitCurrent("chat-task:subagent", announce)
@@ -392,16 +395,54 @@ func chatEventTaskID(payload any) string {
 	return ""
 }
 
-// withChatEventSeq 把业务序号写入载荷：map 形态原地写入，done struct 形态返回拷贝。
-func withChatEventSeq(payload any, seq int) any {
+// chatEventRequestIDLocked 取事件的委派身份 requestId（调用方持 s.mu）：
+// 优先载荷显式值，其次在途轮次记录；done 发出时轮次已从 s.turns 摘除，
+// 故最终回落到幂等表按 taskID 反查（纯内存态，不新增持久化状态）。
+// 普通父会话轮次三处均取不到，返回空串保持旧事件形态。
+func (s *ChatService) chatEventRequestIDLocked(payload any, taskID string) string {
+	switch p := payload.(type) {
+	case map[string]any:
+		if v, ok := p["requestId"].(string); ok && v != "" {
+			return v
+		}
+	case model.ChatTaskRunResult:
+		if p.RequestID != "" {
+			return p.RequestID
+		}
+	case *model.ChatTaskRunResult:
+		if p != nil && p.RequestID != "" {
+			return p.RequestID
+		}
+	}
+	if taskID == "" {
+		return ""
+	}
+	if turn := s.turns[taskID]; turn != nil && turn.requestID != "" {
+		return turn.requestID
+	}
+	for _, rec := range s.delegations {
+		if rec.taskID == taskID {
+			return rec.requestID
+		}
+	}
+	return ""
+}
+
+// withChatEventMeta 把业务序号与委派身份写入载荷：map 形态原地写入，
+// done struct（值/指针）形态写字段并返回拷贝或原指针。两种形态均由
+// emitChatTaskEvent 单点调用，禁止调用方自行拼装 chat-task:* 载荷。
+func withChatEventMeta(payload any, seq int, requestID string) any {
 	switch p := payload.(type) {
 	case map[string]any:
 		p["eventSeq"] = seq
+		p["requestId"] = requestID
 	case model.ChatTaskRunResult:
 		p.EventSeq = seq
+		p.RequestID = requestID
 		return p
 	case *model.ChatTaskRunResult:
 		p.EventSeq = seq
+		p.RequestID = requestID
 	}
 	return payload
 }
@@ -418,9 +459,12 @@ func (s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID,
 	taskID := chatEventTaskID(payload)
 	s.eventEmitMu.Lock()
 	s.mu.Lock()
+	// requestId 与 eventSeq 在同一 s.mu 临界区取定：公告与业务事件带同一身份，
+	// 轮次摘除后的 done 也能从幂等表反查（见 chatEventRequestIDLocked）。
+	requestID := s.chatEventRequestIDLocked(payload, taskID)
 	var announce map[string]any
 	if sessionID != "" && sessionID != chatSessionID {
-		announce = s.planSubagentAnnouncementLocked(chatSessionID, sessionID)
+		announce = s.planSubagentAnnouncementLocked(chatSessionID, sessionID, requestID)
 	}
 	seq := 0
 	if taskID != "" {
@@ -432,7 +476,7 @@ func (s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID,
 	if announce != nil {
 		s.emitCurrent("chat-task:subagent", announce)
 	}
-	s.emitCurrent(name, withChatEventSeq(payload, seq))
+	s.emitCurrent(name, withChatEventMeta(payload, seq, requestID))
 	s.eventEmitMu.Unlock()
 
 	if name == "chat-task:done" && taskID != "" {
@@ -1299,22 +1343,30 @@ func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 		return nil
 	}
 	rt := s.sessions[turn.chatSessionID]
+	// 父口径：ChatSessionID 为事件投影父会话（子轮次为父 id），
+	// SessionID 为轮次真实归属会话（子轮次为子 id）。面板按父会话切回时
+	// 才能恢复子轮次，同时保留来源展示所需的真实 sessionId。
+	eventChatSessionID, _ := chatRuntimeEventSessionIDs(rt)
+	if eventChatSessionID == "" {
+		eventChatSessionID = turn.chatSessionID
+	}
 	executing := rt != nil && rt.executing == turn
 	workState := chatWorkStateForTurn(rt, turn, s.approvals)
 	return &model.ChatTaskState{
 		TaskID:          turn.id,
-		ChatSessionID:   turn.chatSessionID,
+		ChatSessionID:   eventChatSessionID,
 		Running:         executing,
 		Queued:          !executing,
 		ClaudeSessionID: turn.claudeSessionID,
 		Reply:           turn.reply.String(),
 		StartedAt:       turn.startedAt.UnixMilli(),
 		WorkState:       workState,
-		// SessionID P0 恒为父会话 id；P1 子会话轮次改为子 id。
-		SessionID: turn.chatSessionID,
+		SessionID:       turn.chatSessionID,
 		// EventSeq 为事件出口已分配的 per-task 最大序号，前端恢复后按此基准
 		// 忽略浏览器 WS resume 补发的历史帧（不依赖 WSHub seq）。
 		EventSeq: s.eventSeqs[taskID],
+		// RequestID 为委派稳定键，前端据此与 eventSeq 组成二维补发判别键。
+		RequestID: turn.requestID,
 		// StopReason 仅在 idle 有效，在途表不会返回 idle，故恒空（零值）。
 	}
 }
@@ -1326,8 +1378,16 @@ func (s *ChatService) ListChatActiveTasks(chatSessionID string) []model.ChatTask
 	s.mu.Lock()
 	list := make([]*chatTurnRuntime, 0, len(s.turns))
 	for _, turn := range s.turns {
-		if chatSessionID != "" && turn.chatSessionID != chatSessionID {
-			continue
+		if chatSessionID != "" {
+			// 与 GetChatTaskState 同父口径：子轮次按父会话过滤，按父会话
+			// 切回面板才能恢复；空 id 返回全部会话（含子轮次）。
+			parent, _ := chatRuntimeEventSessionIDs(s.sessions[turn.chatSessionID])
+			if parent == "" {
+				parent = turn.chatSessionID
+			}
+			if parent != chatSessionID {
+				continue
+			}
 		}
 		list = append(list, turn)
 	}

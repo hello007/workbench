@@ -250,6 +250,24 @@ export const useAiChatStore = defineStore('aiChat', () => {
   // 供事件消费方识别归属；面板切走再切回不重建历史公告（ACP 恢复丢弃规则）。
   const subagentSessions = ref({})
 
+  // 委派 requestId → 已消费事件序号基准（P1 二维判别）：与 task.lastEventSeq
+  // 并行存在——无 requestId 的旧形态事件继续走 task 上的序号回退路径。
+  const requestEventSeqs = ref({})
+
+  /** 记录某个 requestId 的事件基准（替换式写入，避免原地改动绕过响应式）。 */
+  function rememberRequestEventSeq(requestId, seq) {
+    if (!requestId) return
+    requestEventSeqs.value = { ...requestEventSeqs.value, [requestId]: seq }
+  }
+
+  /** 摘除某个 requestId 的基准（轮次终态或跨进程重放换身份时）。 */
+  function forgetRequestEventSeq(requestId) {
+    if (!requestId || !(requestId in requestEventSeqs.value)) return
+    const next = { ...requestEventSeqs.value }
+    delete next[requestId]
+    requestEventSeqs.value = next
+  }
+
   /** 当前选中会话的在途轮次列表（插入序 = 提交先后）。 */
   const currentSessionChatTasks = computed(() =>
     Object.values(chatTasks.value).filter(t => t.chatSessionId === selectedChatSessionId.value)
@@ -289,6 +307,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
         workState: sessionBusy ? 'waiting' : 'running',
         // 事件出口 per-task 业务序号基准：0 = 尚未消费任何事件（乐观登记）
         lastEventSeq: 0,
+        // 普通 RunChat 轮次无委派 requestId；首帧带 requestId 时由二维判别统一置位
+        requestId: '',
         reply: '',
         thinking: '',
         prompt
@@ -348,6 +368,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
         workState,
         // 后端事件出口已消费序号：浏览器 WS resume 补发的 <= 基准帧一律忽略
         lastEventSeq: st.eventSeq || 0,
+        // 委派稳定键：与 eventSeq 组成二维判别基准，普通轮次为空串
+        requestId: st.requestId || '',
         reply: st.reply || '',
         thinking: '',
         prompt: ''
@@ -364,6 +386,13 @@ export const useAiChatStore = defineStore('aiChat', () => {
       lostSessions.add(t.chatSessionId)
     }
     chatTasks.value = next
+    // 二维基准按本轮在途任务重建：本地已不在途轮次的旧基准一并丢弃，
+    // 避免跨进程新轮次复用同一 requestId 时被旧基准误判为补发帧。
+    const nextSeqs = {}
+    for (const t of Object.values(next)) {
+      if (t.requestId) nextSeqs[t.requestId] = Number(t.lastEventSeq) || 0
+    }
+    requestEventSeqs.value = nextSeqs
     // 子会话投影保守清理：仅保留仍归属在途轮次的 child → parent 映射。
     // 不能无条件清空——WS resume 补发的公告可能先填充映射，切回面板再清空会
     // 丢失当前在端子会话的来源归属且不会重发；历史（已不在途）公告才丢弃。
@@ -393,19 +422,73 @@ export const useAiChatStore = defineStore('aiChat', () => {
   }
 
   /**
+   * 取事件对应的在途轮次。普通父轮次由 runChat 乐观登记；委派子轮次无本地
+   * 提交入口，首次带 requestId 的事件到达时按新轮次登记（chatSessionId 取
+   * 后端事件投影的父会话 id，sessionId 取真实子会话 id）。无 requestId 的
+   * 旧形态事件沿用 P0「未登记即忽略」，不凭空生成任务。
+   */
+  function taskForChatEvent(ev) {
+    const taskID = ev?.taskId
+    if (!taskID) return null
+    const existing = chatTasks.value[taskID]
+    if (existing) return existing
+    if (!ev.requestId) return null
+    const parent = ev.chatSessionId || selectedChatSessionId.value
+    const task = {
+      taskId: taskID,
+      chatSessionId: parent,
+      sessionId: ev.sessionId || parent,
+      status: ev.workState === 'waiting' ? 'queued' : 'running',
+      workState: ev.workState || 'running',
+      lastEventSeq: 0,
+      // requestId 由 shouldIgnoreTaskEvent 的「首次出现」分支统一置位并播种基准
+      requestId: '',
+      reply: '',
+      thinking: '',
+      prompt: ''
+    }
+    chatTasks.value = { ...chatTasks.value, [taskID]: task }
+    return task
+  }
+
+  /**
    * chat-task:* 补发帧判别。事件载荷带 ChatService 事件出口分配的 per-task
-   * 单调递增业务序号 eventSeq（不依赖 WSHub seq，P0 不改 server/ws.go）：
-   *   - seq <= task.lastEventSeq：历史补发帧，忽略；
-   *   - seq > last：真实增量，应用并推进基准；
-   *   - seq < last：序号回退（新进程/新轮次从 0 开始），按新纪元接受并重置基准，
-   *     不得把所有新帧误判为补发。
-   * 旧后端/旧事件缺 eventSeq 时回退为「unknown 占位不推进非终态」的兼容守卫，
+   * 单调递增业务序号 eventSeq（不依赖 WSHub seq，P0 不改 server/ws.go），
+   * P1 委派轮次另带稳定身份 requestId 组成二维键：
+   *   - 首次出现该 requestId 或轮次身份变化：按新轮次接受并置基准；
+   *   - 同一 requestId：seq === last 忽略（防补发）、seq > last 应用并推进、
+   *     seq < last 视为跨进程重放的新纪元，重置基准后接受；
+   *   - 无 requestId 的旧形态事件回退为 task.lastEventSeq 上的同口径判别。
+   * 缺 eventSeq 的帧回退为「unknown 占位不推进非终态」兼容守卫，
    * done 终态帧始终放行（由 handleChatTaskDone 单独处理，不走本守卫）。
    * @returns {boolean} true 表示本帧应忽略
    */
   function shouldIgnoreTaskEvent(ev, task) {
     if (!task) return true
+    const requestId = ev?.requestId || ''
     const seq = Number(ev?.eventSeq) || 0
+    if (requestId) {
+      if (task.requestId !== requestId) {
+        // 身份变化：跨进程重放或同 taskId 被新委派复用，按新纪元重置
+        forgetRequestEventSeq(task.requestId)
+        task.requestId = requestId
+        task.lastEventSeq = seq
+        rememberRequestEventSeq(requestId, seq)
+        return false
+      }
+      if (seq <= 0) return task.workState === 'unknown'
+      const last = Number(requestEventSeqs.value[requestId]) || 0
+      if (seq < last) {
+        // 序号回退：新进程从 0 计数，重置基准后接受本帧
+        task.lastEventSeq = seq
+        rememberRequestEventSeq(requestId, seq)
+        return false
+      }
+      if (seq === last) return true
+      task.lastEventSeq = seq
+      rememberRequestEventSeq(requestId, seq)
+      return false
+    }
     if (seq <= 0) return task.workState === 'unknown'
     const last = Number(task.lastEventSeq) || 0
     if (seq < last) {
@@ -420,7 +503,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   /** chat-task:queued：排队兜底确认。仅补排队态，不把已运行的轮次回退为排队。 */
   function onChatTaskQueued(ev) {
-    const task = chatTasks.value[ev?.taskId]
+    const task = taskForChatEvent(ev)
     if (shouldIgnoreTaskEvent(ev, task) || task.status === 'running') return
     task.status = 'queued'
     task.workState = ev?.workState || 'waiting'
@@ -429,7 +512,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   /** chat-task:started：轮次开始执行（排队轮推进，幂等）。后端保证 started 先于 output 投递。 */
   function onChatTaskStarted(ev) {
-    const task = chatTasks.value[ev?.taskId]
+    const task = taskForChatEvent(ev)
     if (shouldIgnoreTaskEvent(ev, task)) return
     task.status = 'running'
     task.workState = ev?.workState || 'running'
@@ -442,7 +525,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
    * 丢弃思考内容（零持久化）。
    */
   function onChatTaskOutput(ev) {
-    const task = chatTasks.value[ev?.taskId]
+    const task = taskForChatEvent(ev)
     if (shouldIgnoreTaskEvent(ev, task)) return
     if (ev.thinking) {
       task.thinking = (task.thinking || '') + (ev.text || '')
@@ -462,6 +545,9 @@ export const useAiChatStore = defineStore('aiChat', () => {
     const task = chatTasks.value[result?.taskId]
     if (!task) return false
     const sessionId = task.chatSessionId
+    // 终态清理 requestId 基准：done 帧始终放行，同 requestId 的跨进程重放
+    // 到来时按「首次出现」新纪元接受，不被上一轮基准吞掉。
+    forgetRequestEventSeq(task.requestId)
     const next = { ...chatTasks.value }
     delete next[result.taskId]
     chatTasks.value = next
@@ -676,6 +762,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
     // 任务域
     chatTasks,
     subagentSessions,
+    requestEventSeqs,
     currentSessionChatTasks,
     chatInFlight,
     runChat,

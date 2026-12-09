@@ -116,15 +116,17 @@ P0 子会话投影**不新增 App 方法**；上述方法签名与 wailsjs `App.
 
 | 事件 | 载荷 | 时机 |
 |---|---|---|
-| chat-task:queued | `{taskId, chatSessionId, sessionId, workState, eventSeq}` | 轮次接受入队（workState=waiting） |
-| chat-task:started | `{taskId, chatSessionId, sessionId, workState, eventSeq}` | 轮次开始执行（**写 stdin 之前**投递，保证恒先于 output；stdin 写失败时紧接 done 失败收尾，不落盘 user 消息）；workState=running |
-| chat-task:output | `{taskId, chatSessionId, sessionId, workState, text, thinking?, eventSeq}` | assistant 文本/思考增量（workState=running） |
-| chat-task:done | `ChatTaskRunResult`（含 `sessionId`/`workState=idle`/`stopReason`/`eventSeq`） | 轮次终态（先落盘后发）；`sessionId`/`workState`/`stopReason` 的独立前端消费在 P1 接真实委派时迁移，P0 仅按 taskId 定型 |
-| chat-task:subagent | `{taskId:"", chatSessionId, sessionId, childSessionId, parentSessionId, workState}` | 子会话公告，**统一出口 `emitChatTaskEvent` 保证先于该子 ID 的其他事件**；`taskId` 恒空串（公告表达会话父子关系而非某轮次），前端按 `childSessionId` 对号、**不按 taskId 分派**；P0 仅运行时投影 |
+| chat-task:queued | `{taskId, chatSessionId, sessionId, workState, eventSeq, requestId}` | 轮次接受入队（workState=waiting） |
+| chat-task:started | `{taskId, chatSessionId, sessionId, workState, eventSeq, requestId}` | 轮次开始执行（**写 stdin 之前**投递，保证恒先于 output；stdin 写失败时紧接 done 失败收尾，不落盘 user 消息）；workState=running |
+| chat-task:output | `{taskId, chatSessionId, sessionId, workState, text, thinking?, eventSeq, requestId}` | assistant 文本/思考增量（workState=running） |
+| chat-task:done | `ChatTaskRunResult`（含 `sessionId`/`workState=idle`/`stopReason`/`eventSeq`/`requestId`） | 轮次终态（先落盘后发）；`sessionId`/`workState`/`stopReason` 的独立前端消费在 P1 接真实委派时迁移，P0 仅按 taskId 定型 |
+| chat-task:subagent | `{taskId:"", chatSessionId, sessionId, childSessionId, parentSessionId, workState, requestId}` | 子会话公告，**统一出口 `emitChatTaskEvent` 保证先于该子 ID 的其他事件**；`taskId` 恒空串（公告表达会话父子关系而非某轮次），前端按 `childSessionId` 对号、**不按 taskId 分派**；P0 仅运行时投影 |
 | chat-approval:request | `ChatApprovalRequest` | can_use_tool 下发 |
 | chat-approval:cancelled | `{requestId, chatSessionId, reason}` | 审批自动失效（轮结束/进程退出） |
 
-**统一出口 `emitChatTaskEvent(name, payload, chatSessionID, sessionID)`**：所有 `chat-task:*` 事件必经此出口；当 `sessionID != chatSessionId` 时在同一次调用内先判定/登记映射、投递公告、再投递原事件。锁序恒为 `eventEmitMu → s.mu → emitCurrent`：`eventEmitMu` 是最外层批次锁，判定、登记、序号分配与两次投递都在其中，调用方须在 `s.mu` 之外调用（现有 9 处均先出锁）。若把判定/分配留在 `s.mu` 段而投递另取锁，幂等分支会在公告前抢先投递子事件，且序号与投递顺序脱钩被前端误判为新纪元。出口同时分配 per-task 单调递增业务序号 `eventSeq` 写入载荷（map 形态原地写、done struct 形态写字段），前端据此判别 WS resume 补发帧，不依赖 WSHub seq。禁止绕过出口直调 `emitCurrent` 发 `chat-task:*`（会漏公告与序号，破坏 ACP 公告先行与补发判别契约）。
+> P1 阶段 3 起，上表五类 `chat-task:*` 载荷均由 `emitChatTaskEvent` 单点注入基础 `string` 字段 `requestId`（委派调用方稳定键）：普通父会话轮次恒空串保持旧形态；委派子轮次的公告与 queued/started/output/done 带同一值。前端按 `requestId` + `eventSeq` 二维判别补发帧（见 §11.3）。`ChatTaskRunResult.requestId` 在轮次已从 `s.turns` 摘除后由事件出口按 taskId 反查幂等表回填。
+
+**统一出口 `emitChatTaskEvent(name, payload, chatSessionID, sessionID)`**：所有 `chat-task:*` 事件必经此出口；当 `sessionID != chatSessionId` 时在同一次调用内先判定/登记映射、投递公告、再投递原事件。锁序恒为 `eventEmitMu → s.mu → emitCurrent`：`eventEmitMu` 是最外层批次锁，判定、登记、序号分配与两次投递都在其中，调用方须在 `s.mu` 之外调用（现有 9 处均先出锁）。若把判定/分配留在 `s.mu` 段而投递另取锁，幂等分支会在公告前抢先投递子事件，且序号与投递顺序脱钩被前端误判为新纪元。出口同时分配 per-task 单调递增业务序号 `eventSeq` 写入载荷（map 形态原地写、done struct 形态写字段），并取定委派身份 `requestId`（在途轮次优先，done 轮次摘除后按 taskId 反查幂等表），前端据两者判别 WS resume 补发帧，不依赖 WSHub seq。禁止绕过出口直调 `emitCurrent` 发 `chat-task:*`（会漏公告、序号与身份，破坏 ACP 公告先行与补发判别契约）。
 
 ## 10. 多会话并行（PR2）
 
@@ -148,27 +150,28 @@ P0 子会话投影**不新增 App 方法**；上述方法签名与 wailsjs `App.
 |---|---|---|
 | chatWorkStateForTurn | `(rt *chatSessionRuntime, turn *chatTurnRuntime, approvals map[string]*chatApproval) string` | `service/chat_service.go`（包内，调用方持 s.mu） |
 | chatStopReasonForWorkState | `(workState, stopReason string) string`（非 idle 恒空串） | `service/chat_service.go`（包内） |
-| announceSubagent | `(s *ChatService) announceSubagent(parent, child string)` | `service/chat_service.go`（父子映射唯一写入口；`eventEmitMu → s.mu` 锁序内判定+登记+投递公告） |
-| planSubagentAnnouncementLocked | `(s *ChatService) planSubagentAnnouncementLocked(parent, child string) map[string]any` | `service/chat_service.go`（持 s.mu 判定+登记，返回公告载荷或 nil；visited 集成环检测） |
-| subagentAnnouncement | `subagentAnnouncement(parent, child string) map[string]any` | `service/chat_service.go`（公告载荷纯函数，taskId 恒空） |
+| announceSubagent | `(s *ChatService) announceSubagent(parent, child, requestID string)` | `service/chat_service.go`（父子映射唯一写入口；`eventEmitMu → s.mu` 锁序内判定+登记+投递公告；第三参为 P1 阶段 3 委派稳定键） |
+| planSubagentAnnouncementLocked | `(s *ChatService) planSubagentAnnouncementLocked(parent, child, requestID string) map[string]any` | `service/chat_service.go`（持 s.mu 判定+登记，返回公告载荷或 nil；visited 集成环检测） |
+| subagentAnnouncement | `subagentAnnouncement(parent, child, requestID string) map[string]any` | `service/chat_service.go`（公告载荷纯函数，taskId 恒空，requestId 透传） |
 | emitChatTaskEvent | `(s *ChatService) emitChatTaskEvent(name string, payload any, chatSessionID, sessionID string)` | `service/chat_service.go`（chat-task:* 统一出口：公告+序号+原事件一次发射批次） |
-| chatEventTaskID / withChatEventSeq | 从载荷取 taskId / 把 `eventSeq` 写入 map 或 done struct | `service/chat_service.go`（业务序号单点注入） |
+| chatEventTaskID / chatEventRequestIDLocked / withChatEventMeta | 从载荷取 taskId / 持 s.mu 取 requestId（幂等表按 taskId 反查兜底）/ 把 `eventSeq` 与 `requestId` 写入 map 或 done struct | `service/chat_service.go`（业务序号与身份单点注入，仅由 `emitChatTaskEvent` 调用） |
 | chatCliCapabilitiesFor | `(name string) model.ChatCliCapabilities` | `service/chat_cli_discovery.go`（静态能力单点） |
 | ChatCliCapabilities | `{Subagents, Cancel, Resume bool}` | `model/chat_session.go` |
 | ChatCliInfo.capabilities | `ChatCliCapabilities json:"capabilities,omitempty"` | `model/chat_session.go` |
 | ChatTaskState.workState/stopReason | `string json:"workState,omitempty"` / `string json:"stopReason,omitempty"` | `model/chat_session.go` |
-| ChatTaskState.sessionId/eventSeq | `string json:"sessionId,omitempty"` / `int json:"eventSeq,omitempty"` | `model/chat_session.go`；`models.ts` 同步 |
+| ChatTaskState.sessionId/eventSeq/requestId | `string json:"sessionId,omitempty"` / `int json:"eventSeq,omitempty"` / `string json:"requestId,omitempty"` | `model/chat_session.go`；`models.ts` 同步；requestId 为 P1 阶段 3 新增基础 string 字段 |
 | ChatTaskRunResult.sessionId/workState/stopReason | 三个 `string` 字段（均 `omitempty`） | `model/chat_session.go` |
-| ChatTaskRunResult.eventSeq | `int json:"eventSeq,omitempty"` | `model/chat_session.go`（事件载荷，不入 models.ts 生成面） |
+| ChatTaskRunResult.eventSeq/requestId | `int json:"eventSeq,omitempty"` / `string json:"requestId,omitempty"` | `model/chat_session.go`（事件载荷，不入 models.ts 生成面；requestId 为 P1 阶段 3 新增） |
 
 ### 3. Contracts
 
 - **父子投影**：`ChatService.subagents map[childSessionID]parentSessionID`，一子一父、禁成环（`planSubagentAnnouncementLocked` 持 s.mu 沿 parent 链用 visited 集检测，防污染成环时持锁死循环）、重复公告幂等；仅内存，不落盘；删除会话时 `clearSubagentProjectionLocked` 传递清理（命中节点及其后代迭代摘除至不动点）。公告判定→登记→分配序号→投递公告→投递原事件在同一 `eventEmitMu` 发射批次完成（`eventEmitMu → s.mu → emitCurrent` 锁序，判定与投递不可切成两段），并发调用不得在公告与原事件间插队，序号分配与投递顺序一致。
 - **事件 sessionId 维度**：`chatSessionId` 恒为父会话，`sessionId` 为事件实际归属会话；`sessionId == chatSessionId` 为父事件，否则为子事件。父子更新可交错，但各 sessionId 内有序（由事件投递时序与调用方串行约束保证，**出口不提供全局 FIFO 保证**；`eventEmitMu` 只保证单次调用的公告-原事件连续性）。
+- **状态恢复父子口径（P1 阶段 3 增量）**：`GetChatTaskState` 与 `ListChatActiveTasks(chatSessionID)` 统一以事件投影父会话过滤——`ChatSessionID` 取 `chatRuntimeEventSessionIDs(rt)` 的父 id（子轮次为父 id，普通轮次为自身），`SessionID` 取轮次真实归属会话 id（子轮次为子 id），并回传 `RequestID`/`EventSeq`。按父会话 id 过滤可恢复子轮次，按子 id 过滤不命中；空 id 返回全部会话（含子轮次）。前端恢复时采纳后端父子 `sessionId` 与二维基准，供 `subagentSessions` 在途白名单与来源展示使用。
 - **工作态**：`running`/`waiting`（排队）/`requires_action`（有未决审批）/`idle`（终态）/`unknown`（断线查无）。`ChatTaskState.workState` 为真相源，`running`/`queued` bool 仅兼容旧消费面。
 - **停止原因**：仅 `workState=idle` 有效，取 `cancelled`（用户取消/排队取消）/ `error`（失败/超时/进程退出/启动失败/stdin 异常）/ `end_turn`（正常结束）；其余工作态恒空串（由 `chatStopReasonForWorkState` 约束）。
 - **能力协商**：静态声明，非握手结果；表达「本仓已接入」而非 CLI 原生能力。`claude` 的 `cancel`/`resume` 有真机链路标 true；`subagents` 保守 false——claude 原生支持 Task 子代理，但 P0 `parseChatStreamLine` 未解析其公告、生产路径无真实子会话来源，标 true 会让前端显示「支持子会话」却点开无事件，P1 接真实委派后置 true；`claude-code-router`/`ccr` 等代理与未知 CLI 全 false。前端按能力降级，字段缺失等价全 false。
-- **补发帧判别（业务序号）**：`emitChatTaskEvent` 为每 taskId 分配单调递增 `eventSeq`（queued/started/output/done 四类载荷均带），`ChatTaskState.eventSeq` 回传当前基准，`GetChatTaskState`/`ListChatActiveTasks` 消费。前端 task 对象记 `lastEventSeq`：`seq <= last` 忽略（历史补发）、`seq > last` 应用并推进、`seq < last` 视为新进程/新轮次序号回退按新纪元接受并重置基准；缺 eventSeq 的旧事件回退为「unknown 不推进非终态」兼容守卫，done 终态帧始终放行。**不依赖 WSHub seq，P0 不改 `server/ws.go`**。
+- **补发帧判别（身份 + 序号二维键，P1 阶段 3 增量）**：`emitChatTaskEvent` 为每 taskId 分配单调递增 `eventSeq`，并注入 `requestId`（普通父轮次空串），`ChatTaskState` 回传两者，`GetChatTaskState`/`ListChatActiveTasks` 消费。前端按 `requestId` 分桶记 `lastEventSeq` 并保留 `task.lastEventSeq` 回退路径：首次出现该 requestId 或轮次身份变化 → 新轮次接受并置基准；同一 requestId 下 `seq <= last` 忽略（历史补发）、`seq > last` 应用并推进、`seq < last` 视为跨进程重放新纪元并重置基准；无 requestId 的旧形态事件回退到 `task.lastEventSeq` 同口径判别；缺 eventSeq 的帧回退「unknown 不推进非终态」兼容守卫，done 终态帧始终放行。`restoreChatTaskState` 按后端在途任务重建分桶基准并清理旧基准；委派子轮次首次带 requestId 的事件到达时按新轮次登记（父会话取 `chatSessionId`、真实归属取 `sessionId`）。**不依赖 WSHub seq，不改 `server/ws.go`**。
 - **成本不变量**：祖先/父成本视为已含后代，消费面禁止把子成本再加到父；上下文 used/size 不跨会话累加；P0 不引入成本字段、不改 M4 数据源（`AiTaskHistoryService.Stats`）。测试须注入带 `total_cost_usd` 的 result 行与带 usage 的子会话样例事件后再断言「done 载荷无成本字段/数值、父 ContextTokens 不累加子 usage」；仅断言「载荷本来就没这些字段」属空跑假绿，禁止。
 - **Wails 类型约束**：所有新字段为基础 `string`/`bool` 或导出 struct，**禁用具名 string 类型**（规避 wails generate 不生成 models.ts 别名的 MISSING_EXPORT 坑）；`models.ts` 随 struct 变更同步，`App.js`/`App.d.ts` 方法签名零变更。
 

@@ -77,7 +77,7 @@ func TestChatStopReasonForWorkState_OnlyIdle(t *testing.T) {
 func TestChatService_SubagentAnnounce_OrderAndCycle(t *testing.T) {
 	svc, sink := newChatSvcForTest(t)
 
-	svc.announceSubagent("parent-1", "child-1")
+	svc.announceSubagent("parent-1", "child-1", "")
 	ev, ok := sink.last(t, "chat-task:subagent").(map[string]any)
 	if !ok {
 		t.Fatalf("公告载荷应为 map，got %T", sink.last(t, "chat-task:subagent"))
@@ -95,25 +95,25 @@ func TestChatService_SubagentAnnounce_OrderAndCycle(t *testing.T) {
 		t.Fatalf("首次公告次数: got %d want 1", n)
 	}
 	// 同父重公告幂等
-	svc.announceSubagent("parent-1", "child-1")
+	svc.announceSubagent("parent-1", "child-1", "")
 	if n := sink.countEvents("chat-task:subagent"); n != 1 {
 		t.Errorf("重公告不应重复发事件: got %d", n)
 	}
 	// 一子一父：换父拒绝
-	svc.announceSubagent("other-parent", "child-1")
+	svc.announceSubagent("other-parent", "child-1", "")
 	if n := sink.countEvents("chat-task:subagent"); n != 1 {
 		t.Errorf("改父不应发公告: got %d", n)
 	}
 	// 自环拒绝
-	svc.announceSubagent("self", "self")
+	svc.announceSubagent("self", "self", "")
 	if n := sink.countEvents("chat-task:subagent"); n != 1 {
 		t.Errorf("自环不应发公告: got %d", n)
 	}
 	// 成环：A→B→C 后再加 C→A 会闭合环，拒绝
-	svc.announceSubagent("A", "B")
-	svc.announceSubagent("B", "C")
+	svc.announceSubagent("A", "B", "")
+	svc.announceSubagent("B", "C", "")
 	before := sink.countEvents("chat-task:subagent")
-	svc.announceSubagent("C", "A")
+	svc.announceSubagent("C", "A", "")
 	if after := sink.countEvents("chat-task:subagent"); after != before {
 		t.Errorf("成环不应发公告: before %d after %d", before, after)
 	}
@@ -186,6 +186,47 @@ func TestChatService_RunChat_EventPayloadSessionIdAndWorkState(t *testing.T) {
 	}
 }
 
+// TestChatService_RunChat_RequestIDEmpty 普通父会话轮次不带委派 requestId，
+// 事件载荷 requestId 恒空串（旧形态兼容），不因 P1 字段注入破坏存量断言。
+func TestChatService_RunChat_RequestIDEmpty(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	defer svc.CloseAll()
+	sess, err := svc.CreateChatSession("dir-1", "普通会话", "C:/proj/a")
+	if err != nil {
+		t.Fatalf("CreateChatSession: %v", err)
+	}
+	lines := []string{
+		assistantLine("claude-normal", "普通回复"),
+		resultLine("claude-normal"),
+	}
+	wireFakeFactory(svc, func() *fakeChatProcess { return newFakeLines(lines) })
+	if _, err := svc.RunChat(sess.ID, "你好", "default", ""); err != nil {
+		t.Fatalf("RunChat: %v", err)
+	}
+	if done := sink.waitDone(t); done.RequestID != "" {
+		t.Errorf("普通轮次 done requestId 应为空: %q", done.RequestID)
+	}
+	if st := svc.GetChatTaskState("no-such-task"); st != nil {
+		t.Errorf("查无轮次应返回 nil: %+v", st)
+	}
+
+	sink.mu.Lock()
+	events := append([]capturedEvent(nil), sink.events...)
+	sink.mu.Unlock()
+	for _, e := range events {
+		m, ok := e.data[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch e.name {
+		case "chat-task:queued", "chat-task:started", "chat-task:output":
+			if v, exists := m["requestId"]; !exists || v != "" {
+				t.Errorf("%s requestId 应为空串: %v (存在=%t)", e.name, v, exists)
+			}
+		}
+	}
+}
+
 // TestChatService_GetChatTaskState_WorkStateRequiresAction 在途查状态返回
 // workState（有未决审批 → requires_action，执行中 → running），查无仍返回 nil
 // （兼容旧调用方，unknown 在前端按查无分支表达）。
@@ -223,7 +264,7 @@ func TestChatService_DeleteSessionClearsSubagentProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateChatSession: %v", err)
 	}
-	svc.announceSubagent(sess.ID, "child-1")
+	svc.announceSubagent(sess.ID, "child-1", "")
 	if err := svc.DeleteChatSession(sess.ID); err != nil {
 		t.Fatalf("DeleteChatSession: %v", err)
 	}
@@ -392,7 +433,7 @@ func TestChatService_SubagentAnnounce_CyclePollutionRejected(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		svc.announceSubagent("loop-a", "new-child")
+		svc.announceSubagent("loop-a", "new-child", "")
 		close(done)
 	}()
 	select {
@@ -415,9 +456,9 @@ func TestChatService_SubagentAnnounce_CyclePollutionRejected(t *testing.T) {
 // P→C1→C2→C3 链删除 P 后不得残留指向已删节点的幽灵关系。
 func TestChatService_ClearSubagentProjection_Transitive(t *testing.T) {
 	svc, _ := newChatSvcForTest(t)
-	svc.announceSubagent("P", "C1")
-	svc.announceSubagent("C1", "C2")
-	svc.announceSubagent("C2", "C3")
+	svc.announceSubagent("P", "C1", "")
+	svc.announceSubagent("C1", "C2", "")
+	svc.announceSubagent("C2", "C3", "")
 	svc.mu.Lock()
 	svc.clearSubagentProjectionLocked("P")
 	remaining := len(svc.subagents)

@@ -1,0 +1,7 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核查事件统一出口、公告先行、锁序、父子 sessionId 口径与状态恢复语义是否符合 §11"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核查 model 新字段与 wailsjs/models.ts 手同步、基础 string 约束"}
+{"file": "docs/spec/browser-channel.md", "reason": "核查未改 server/ws.go、未加 applySink 行、事件仍经 EventSink"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核查新增前端单测是否使用语义锚、未引入硬编码下标或 waitForTimeout"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核查新增后端/前端代码有单测覆盖且不降级门禁"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "按 §9.3/§9.4 对照二维判别、新纪元、状态恢复兜底是否实现完整"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "核查阶段 3 范围边界与阶段 1-2 基线未被破坏"}

@@ -357,6 +357,116 @@ func TestDelegateTask_AnnounceBeforeChildEvents(t *testing.T) {
 	}
 }
 
+// TestDelegateTask_RequestIDInEventsAndState P1 阶段 3：委派稳定 requestId
+// 贯穿公告/queued/started/output/done 与状态查询；done 在轮次摘除后仍带值，
+// 状态查询按父会话口径回传父 ChatSessionID 与子 SessionID。
+func TestDelegateTask_RequestIDInEventsAndState(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	defer svc.CloseAll()
+	sess, err := svc.CreateChatSession("dir-1", "父会话", "C:/proj/parent")
+	if err != nil {
+		t.Fatalf("CreateChatSession: %v", err)
+	}
+	fake, sender := newFakeBlocking("")
+	defer fake.Kill()
+	wireFakeFactory(svc, func() *fakeChatProcess { return fake })
+
+	const requestID = "req-events-1"
+	r := svc.delegateTask(context.Background(), sess.ID, ChatDelegateTaskParams{
+		Task: "子任务", RequestID: requestID,
+	})
+	if r.Status != chatDelegationRunning {
+		t.Fatalf("委派失败: %+v", r)
+	}
+
+	// 与 emitChatTaskEvent 同口径的状态基准：父 id / 子 id / requestId / eventSeq
+	st := svc.GetChatTaskState(r.TaskID)
+	if st == nil {
+		t.Fatal("子轮次在途查询为空")
+	}
+	if st.ChatSessionID != sess.ID || st.SessionID != r.ChildSessionID ||
+		st.RequestID != requestID || st.EventSeq <= 0 {
+		t.Fatalf("子轮次状态维度错误: %+v", st)
+	}
+
+	// 按父会话过滤命中子轮次；按子 id 过滤不命中（父口径）
+	byParent := svc.ListChatActiveTasks(sess.ID)
+	found := false
+	for _, item := range byParent {
+		if item.TaskID == r.TaskID {
+			found = true
+			if item.ChatSessionID != sess.ID || item.SessionID != r.ChildSessionID ||
+				item.RequestID != requestID || item.EventSeq <= 0 {
+				t.Errorf("ListChatActiveTasks 子轮次字段错误: %+v", item)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("按父会话过滤未命中子轮次: %+v", byParent)
+	}
+	if got := svc.ListChatActiveTasks(r.ChildSessionID); len(got) != 0 {
+		t.Errorf("按子会话 id 过滤不应命中（父口径）: %+v", got)
+	}
+	if got := svc.ListChatActiveTasks(""); len(got) == 0 {
+		t.Error("空 id 应返回全部会话在途轮次")
+	}
+
+	sink.mu.Lock()
+	events := append([]capturedEvent(nil), sink.events...)
+	sink.mu.Unlock()
+	if len(events) < 3 || events[0].name != "chat-task:subagent" {
+		t.Fatalf("公告须先行: %v", sink.names())
+	}
+	seen := map[string]bool{}
+	for _, e := range events {
+		m, ok := e.data[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch e.name {
+		case "chat-task:subagent", "chat-task:queued", "chat-task:started":
+			if m["requestId"] != requestID {
+				t.Errorf("%s requestId: got %v want %q", e.name, m["requestId"], requestID)
+			}
+			seen[e.name] = true
+		}
+	}
+	for _, name := range []string{"chat-task:subagent", "chat-task:queued", "chat-task:started"} {
+		if !seen[name] {
+			t.Errorf("未捕获 %s", name)
+		}
+	}
+
+	sender <- assistantLine("claude-child", "子回复")
+	sender <- resultLine("claude-child")
+	// done 发出时轮次已从 s.turns 摘除，requestId 由幂等表按 taskID 反查回填
+	done := sink.waitDone(t)
+	if done.RequestID != requestID || done.TaskID != r.TaskID ||
+		done.ChatSessionID != sess.ID || done.SessionID != r.ChildSessionID {
+		t.Errorf("done 身份/维度错误: %+v", done)
+	}
+	sink.mu.Lock()
+	events = append([]capturedEvent(nil), sink.events...)
+	sink.mu.Unlock()
+	seenOutput := false
+	for _, e := range events {
+		if e.name != "chat-task:output" {
+			continue
+		}
+		m, ok := e.data[0].(map[string]any)
+		if !ok {
+			t.Fatalf("output 载荷非 map: %T", e.data[0])
+		}
+		if m["requestId"] != requestID {
+			t.Errorf("output requestId: got %v want %q", m["requestId"], requestID)
+		}
+		seenOutput = true
+	}
+	if !seenOutput {
+		t.Error("未捕获 output 事件")
+	}
+}
+
 // TestDelegateTask_ProcessLimit 槽位触顶：复用 E_CHAT_PROCESS_LIMIT，不静默
 // 排队；幂等表写 failed 且错误码可辨识。
 func TestDelegateTask_ProcessLimit(t *testing.T) {

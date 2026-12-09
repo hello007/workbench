@@ -625,6 +625,113 @@ describe('aiChat store', () => {
     expect(task.lastEventSeq).toBe(2)
   })
 
+  it('同 requestId 事件按二维基准判别：== 忽略 / > 应用推进 / < 新纪元重置', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+
+    // 首次出现 requestId：按新轮次接受并置基准
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-1', eventSeq: 3, text: '甲' })
+    expect(store.chatTasks['chattask-1'].requestId).toBe('req-1')
+    expect(store.chatTasks['chattask-1'].reply).toBe('甲')
+    expect(store.requestEventSeqs['req-1']).toBe(3)
+
+    // 同序号的补发帧忽略；更高序号应用并推进
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-1', eventSeq: 3, text: '补发' })
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-1', eventSeq: 5, text: '乙' })
+    expect(store.chatTasks['chattask-1'].reply).toBe('甲乙')
+    expect(store.requestEventSeqs['req-1']).toBe(5)
+
+    // 同 requestId 序号回退：跨进程重放视为新纪元，不得整批误判为补发
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-1', eventSeq: 2, text: '丙' })
+    expect(store.chatTasks['chattask-1'].reply).toBe('甲乙丙')
+    expect(store.chatTasks['chattask-1'].lastEventSeq).toBe(2)
+    expect(store.requestEventSeqs['req-1']).toBe(2)
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-1', eventSeq: 2, text: '重复' })
+    expect(store.chatTasks['chattask-1'].reply).not.toContain('重复')
+  })
+
+  it('requestId 变化按新轮次接受，旧基准清理；无 requestId 旧帧仍走 task 回退路径', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-a', eventSeq: 7, text: 'A' })
+    expect(store.requestEventSeqs['req-a']).toBe(7)
+    // 不同 requestId：身份变化即新轮次，序号虽小仍接受，旧身份基准摘除
+    store.onChatTaskOutput({ taskId: 'chattask-1', requestId: 'req-b', eventSeq: 2, text: 'B' })
+    expect(store.chatTasks['chattask-1'].requestId).toBe('req-b')
+    expect(store.chatTasks['chattask-1'].reply).toBe('AB')
+    expect(store.requestEventSeqs['req-a']).toBeUndefined()
+    expect(store.requestEventSeqs['req-b']).toBe(2)
+
+    // 无 requestId 的旧形态帧回退到 task.lastEventSeq：回退=新纪元，同号=补发
+    store.onChatTaskOutput({ taskId: 'chattask-1', eventSeq: 1, text: 'C' })
+    expect(store.chatTasks['chattask-1'].reply).toBe('ABC')
+    expect(store.chatTasks['chattask-1'].lastEventSeq).toBe(1)
+    store.onChatTaskOutput({ taskId: 'chattask-1', eventSeq: 1, text: 'D' })
+    expect(store.chatTasks['chattask-1'].reply).not.toContain('D')
+  })
+
+  it('restoreChatTaskState 播种 requestId 二维基准并按在途重建，父子 sessionId 采纳后端', async () => {
+    const store = await setupWithDirectory()
+    await store.runChat('hi')
+    ListChatActiveTasks.mockResolvedValueOnce([{
+      taskId: 'chattask-1', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+      requestId: 'req-child', workState: 'running', running: true, queued: false, eventSeq: 4,
+      reply: '子会话回复'
+    }])
+    await store.restoreChatTaskState()
+    const restored = store.chatTasks['chattask-1']
+    expect(restored.chatSessionId).toBe('chatsession-new')
+    expect(restored.sessionId).toBe('child-1')
+    expect(restored.requestId).toBe('req-child')
+    expect(restored.lastEventSeq).toBe(4)
+    expect(store.requestEventSeqs['req-child']).toBe(4)
+
+    // 后端查无两轮后摘除：对应 requestId 的旧基准一并清理
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+    ListChatActiveTasks.mockResolvedValueOnce([])
+    await store.restoreChatTaskState()
+    expect(store.chatTasks['chattask-1']).toBeUndefined()
+    expect(store.requestEventSeqs['req-child']).toBeUndefined()
+
+    // 新轮次复用同一 requestId 时基准以后端为准（跨进程新纪元）
+    ListChatActiveTasks.mockResolvedValueOnce([{
+      taskId: 'chattask-2', chatSessionId: 'chatsession-new', sessionId: 'child-2',
+      requestId: 'req-child', workState: 'running', running: true, queued: false, eventSeq: 1
+    }])
+    await store.restoreChatTaskState()
+    expect(store.requestEventSeqs['req-child']).toBe(1)
+  })
+
+  it('委派子轮次首帧无本地登记时按 requestId 建新轮次，父/子 sessionId 维度正确', async () => {
+    const store = await setupWithDirectory()
+    store.onChatSubagent({ childSessionId: 'child-1', parentSessionId: 'chatsession-new' })
+    store.onChatTaskQueued({
+      taskId: 'child-task', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+      requestId: 'req-delegate', workState: 'waiting', eventSeq: 1
+    })
+    const task = store.chatTasks['child-task']
+    expect(task).toBeTruthy()
+    expect(task.chatSessionId).toBe('chatsession-new')
+    expect(task.sessionId).toBe('child-1')
+    expect(task.requestId).toBe('req-delegate')
+    expect(task.status).toBe('queued')
+    expect(task.lastEventSeq).toBe(1)
+
+    store.onChatTaskOutput({
+      taskId: 'child-task', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+      requestId: 'req-delegate', workState: 'running', eventSeq: 2, text: '子回复'
+    })
+    expect(store.chatTasks['child-task'].reply).toBe('子回复')
+    expect(store.currentSessionChatTasks.some(t => t.taskId === 'child-task')).toBe(true)
+    expect(store.subagentSessions['child-1']).toBe('chatsession-new')
+
+    await store.handleChatTaskDone({ taskId: 'child-task', chatSessionId: 'chatsession-new' })
+    expect(store.chatTasks['child-task']).toBeUndefined()
+    expect(store.requestEventSeqs['req-delegate']).toBeUndefined()
+  })
+
   it('unknown 占位不算在途：新提交轮次置 running 而非 queued', async () => {
     const store = await setupWithDirectory()
     await store.runChat('hi')

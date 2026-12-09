@@ -396,6 +396,7 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 	turn := &chatTurnRuntime{
 		id:            taskID,
 		chatSessionID: childID,
+		requestID:     requestID,
 		prompt:        chatDelegateRolePrompt(role) + p.Task,
 	}
 	rt.queue = append(rt.queue, turn)
@@ -437,7 +438,7 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 	// 公告先行：唯一写入口 announceSubagent 在 emitChatTaskEvent 之外先登记
 	// 父子映射并投递公告；后续子轮次事件的自动公告判定幂等跳过，保证公告
 	// 严格先于该子会话的任何事件（锁序 eventEmitMu → s.mu → emitCurrent）。
-	s.announceSubagent(chatSessionID, childID)
+	s.announceSubagent(chatSessionID, childID, requestID)
 	s.emitChatTaskEvent("chat-task:queued", map[string]any{
 		"taskId":        taskID,
 		"chatSessionId": chatSessionID,

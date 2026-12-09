@@ -98,6 +98,9 @@ type ChatTaskState struct {
 	// EventSeq 为 ChatService 事件出口分配的 per-task 单调递增业务序号基准（查状态时
 	// 已消费到的最大序号）。前端据此判别浏览器 WS resume 补发的历史帧，不依赖 WSHub seq。
 	EventSeq int `json:"eventSeq,omitempty"`
+	// RequestID 为委派调用方稳定键（P1）：前端按 requestId + eventSeq 二维判别补发帧，
+	// 普通会话轮次恒空串。基础 string 字段，随 models.ts 同步。
+	RequestID string `json:"requestId,omitempty"`
 }
 
 // ChatTaskRunResult 单轮对话执行结果，经 chat-task:done 事件推送。
@@ -124,6 +127,9 @@ type ChatTaskRunResult struct {
 	// EventSeq 为事件出口分配的 per-task 单调递增业务序号，done 帧据此与前端
 	// 已消费基准比对（终态帧始终放行，序号仅作诊断与后续幂等扩展）。
 	EventSeq int `json:"eventSeq,omitempty"`
+	// RequestID 为委派调用方稳定键（P1）：done 帧经事件出口按 taskId 反查幂等表回填，
+	// 轮次已摘除后仍可取到；普通会话轮次恒空串。基础 string 字段。
+	RequestID string `json:"requestId,omitempty"`
 }
 
 // ChatApprovalRequest 工具授权请求（claude control_request/can_use_tool），
