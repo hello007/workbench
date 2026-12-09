@@ -1707,3 +1707,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 279: ACP P1 阶段3 事件与判别
+
+**Date**: 2026-12-09
+**Task**: ACP P1 阶段3 事件与判别
+**Branch**: `master`
+
+### Summary
+
+实现 chat-task:* 事件 requestId 单点注入、前端 requestId+eventSeq 二维判别、父子 sessionId 状态恢复；后端与前端单测及构建验证全部通过，任务已归档。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `13f0f534` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
