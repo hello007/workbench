@@ -1674,3 +1674,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 278: ACP P1 阶段 1-2：委派工具面与独立子会话运行
+
+**Date**: 2026-12-09
+**Task**: ACP P1 阶段 1-2：委派工具面与独立子会话运行
+**Branch**: `master`
+
+### Summary
+
+实现 ACP P1 阶段 1-2：本地 stdio MCP bridge 暴露 delegate_task/task_status/task_cancel、requestId 内存幂等表、独立子会话运行、公告先行与父/子二维事件、父取消精确级联、槽位触顶错误码；补齐 service 单测并同步 README。阶段 3-8 与 P2 未进入；trellis-check 子代理复核通过，go test ./... 与 go vet ./... 均通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4b2cf8d3` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
