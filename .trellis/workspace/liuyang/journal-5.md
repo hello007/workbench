@@ -1641,3 +1641,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 277: ACP P1 工具面参数组合 Spike 验证
+
+**Date**: 2026-12-09
+**Task**: ACP P1 工具面参数组合 Spike 验证
+**Branch**: `master`
+
+### Summary
+
+按 Trellis 流程新建任务并完成 ACP P1 工具面三参数组合 Spike：--mcp-config + 长驻 stream-json + --permission-prompt-tool stdio 三问全部 PASS，Q1 前置门槛通过。首轮 Not logged in 误判后按项目排障记录定位为会话内 spawn 子进程被宿主 CLAUDE_CODE_* 变量污染，修正后重跑通过；补充排障库变体条目与索引关键字。可复现脚本与证据隔离在系统临时目录，未改业务代码、未进入实现阶段。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `61ee93e6` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
