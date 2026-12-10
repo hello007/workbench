@@ -501,7 +501,7 @@ import { shortenPath } from '../utils/pathFormat'
 import { renderChatMarkdown, CMD_RUN_BTN_TITLE, CMD_RUN_BTN_TITLE_NO_CWD } from '../utils/chatMarkdown'
 import { extractSlashToken, applyCompletion, filterSkills } from '../utils/skillComplete'
 import { debug } from '../utils/debug'
-import { RespondChatApproval, OpenFileDialog, AddTempTodo } from '../../wailsjs/go/main/App'
+import { RespondChatApprovalForSession, OpenFileDialog, AddTempTodo } from '../../wailsjs/go/main/App'
 import { EventsOn, BrowserOpenURL } from '../../wailsjs/runtime/runtime'
 
 const aiChatStore = useAiChatStore()
@@ -783,7 +783,7 @@ const displayMessages = computed(() => {
   const toMessage = (t, sid, groupStart = false, groupCount = 0) => ({
     role: 'assistant', content: t.reply, thinking: t.thinking || '',
     streaming: true, taskId: t.taskId, workState: t.workState || '',
-    sessionId: sid, groupStart, groupCount
+    sessionId: sid, requestId: t.requestId || '', groupStart, groupCount
   })
   const out = [...base, ...parentTasks.map(t => toMessage(t, parentId))]
   for (const [sid, group] of childGroups) {
@@ -943,11 +943,14 @@ const onCmdRunClick = (btn) => {
 // 已答消息渲染：卡片追加 chat-question-answered 置灰类（renderer 输出该 class 属性
 // 固定形态，字符串替换即精准定位；重载历史与提交后重渲染均走此路径保持一致）
 const renderMsgMarkdown = (msg) => {
-  const html = renderChatMarkdown(msg.content)
+  // 子会话来源：流式任务/回填消息以 sessionId 标识；父会话消息恒传空串
+  const childId = msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId
+    ? msg.sessionId : ''
+  const html = renderChatMarkdown(msg.content, childId, msg.requestId || '')
   let out = html
   if (
     msg.taskId &&
-    aiChatStore.isChatQuestionAnswered(aiChatStore.selectedChatSessionId, msg.taskId)
+    aiChatStore.isChatQuestionAnswered(childId || aiChatStore.selectedChatSessionId, msg.taskId, msg.requestId || '')
   ) {
     out = out.replace(/class="chat-question"/g, 'class="chat-question chat-question-answered"')
   }
@@ -1008,6 +1011,9 @@ const submitChatQuestionCard = async (card, event) => {
   const taskId = event.currentTarget?.dataset?.taskId || ''
   if (!sessionId || !taskId) return
 
+  const sourceSessionId = card.dataset.sourceSessionId || ''
+  const requestId = card.dataset.requestId || ''
+
   const lines = ['用户通过选项卡片回答：']
   card.querySelectorAll('.chat-question-item').forEach((item, i) => {
     const picks = Array.from(item.querySelectorAll('.chat-question-option.selected')).map(
@@ -1019,8 +1025,16 @@ const submitChatQuestionCard = async (card, event) => {
   })
 
   try {
-    await aiChatStore.runChat(lines.join('\n'))
-    aiChatStore.markChatQuestionAnswered(sessionId, taskId)
+    // 子会话问题卡片按 childSessionId + requestId 路由应答（禁走 runChat，
+    // 否则写成父会话消息）；普通父会话提问保持既有 runChat 链路。
+    if (sourceSessionId) {
+      await aiChatStore.respondChatSubagentQuestion(
+        sourceSessionId, taskId, requestId, lines.join('\n')
+      )
+    } else {
+      await aiChatStore.runChat(lines.join('\n'))
+      aiChatStore.markChatQuestionAnswered(sessionId, taskId)
+    }
     card.classList.add('chat-question-answered')
   } catch (error) {
     handleError('发送失败: ', error)
@@ -1511,6 +1525,10 @@ const onApprovalRequest = (req) => {
 // 正在展示的弹窗保留（用户应答时后端报「已失效」，静默降级不提示）
 const onApprovalCancelled = (ev) => {
   approvalQueue.value = approvalQueue.value.filter(r => r.requestId !== ev?.requestId)
+  // 子会话审批取消时提示来源（父会话的普通取消保持静默，避免噪音）
+  if (ev?.sourceSessionId) {
+    ElMessage.info(`子会话 ${ev.sourceSessionId} 的工具授权已失效：${ev.reason || '任务已结束'}`)
+  }
 }
 
 const processApprovalQueue = async () => {
@@ -1526,22 +1544,29 @@ const processApprovalQueue = async () => {
     }
   })()
   const message = [
+    req.sourceSessionId ? `来源子会话：${req.sourceSessionId}` : '',
     req.description || `AI 请求调用工具「${req.toolName}」`,
     inputText
   ].filter(Boolean).join('\n')
   let allowed = false
   try {
-    await ElMessageBox.confirm(message, `工具授权：${req.toolName}`, {
-      confirmButtonText: '允许',
-      cancelButtonText: '拒绝',
-      type: 'warning'
-    })
+    await ElMessageBox.confirm(
+      message,
+      `工具授权：${req.toolName}${req.sourceSessionId ? `（子会话 ${req.sourceSessionId}）` : ''}`,
+      {
+        confirmButtonText: '允许',
+        cancelButtonText: '拒绝',
+        type: 'warning'
+      }
+    )
     allowed = true
   } catch {
     allowed = false
   }
   try {
-    await RespondChatApproval(req.requestId, allowed)
+    // 带来源会话应答：后端校验审批归属，父会话用自身 id 代答子审批会被拒。
+    const sourceId = req.sourceSessionId || req.chatSessionId
+    await RespondChatApprovalForSession(req.requestId, sourceId, allowed)
   } catch (error) {
     // 请求已失效（轮结束/进程退出自动拒绝）属预期竞态，静默降级
     if (String(error?.message || error).includes('失效')) {
@@ -2199,6 +2224,11 @@ watch(() => uiStore.activePanel, (panel) => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
+}
+.chat-msg-md :deep(.chat-question-source) {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 0.4em;
 }
 .chat-msg-md :deep(.chat-question-item) {
   margin: 0.35em 0;

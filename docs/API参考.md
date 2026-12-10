@@ -365,7 +365,7 @@ skill 聚合触发 AI 任务，并发控制 + 历史归档。AI 任务异步事�
 
 ## 22. AI 对话
 
-AI 对话工作台（活动栏「AI 对话」面板）：**持续会话进程式**多会话对话（每会话一个常驻 claude 进程，stdin 流式注入驱动轮次）。会话/消息/目录/模板/配置独立持久化到 `data/ai_chat/`。对话任务异步事件流经 EventSink 推送：轮次流 `chat-task:*`（`queued` 载荷 `{taskId}`；`started` 载荷 `{taskId, chatSessionId}`；`output` 载荷 `{taskId, chatSessionId, text}`（流式文本增量）；`done` 载荷为 `model.ChatTaskRunResult` 全量结果）+ 审批流 `chat-approval:*`（`request` 载荷 `model.ChatApprovalRequest`；`cancelled` 载荷 `{requestId, chatSessionId, reason}`）。运行中插话 = 同会话再调 `RunChat`（排队注入，不再拒绝）；工具授权经 `RespondChatApproval` 弹窗应答；进程空闲/参数变更自动重启并 `--resume` 续上下文。
+AI 对话工作台（活动栏「AI 对话」面板）：**持续会话进程式**多会话对话（每会话一个常驻 claude 进程，stdin 流式注入驱动轮次）。会话/消息/目录/模板/配置独立持久化到 `data/ai_chat/`。对话任务异步事件流经 EventSink 推送：轮次流 `chat-task:*`（`queued` 载荷 `{taskId}`；`started` 载荷 `{taskId, chatSessionId}`；`output` 载荷 `{taskId, chatSessionId, text}`（流式文本增量）；`done` 载荷为 `model.ChatTaskRunResult` 全量结果）+ 审批流 `chat-approval:*`（`request` 载荷 `model.ChatApprovalRequest`；`cancelled` 载荷 `{requestId, chatSessionId, sourceSessionId?, reason}`（子会话审批带来源 id））。运行中插话 = 同会话再调 `RunChat`（排队注入，不再拒绝）；工具授权经 `RespondChatApprovalForSession` 带来源会话应答（父不可代答子审批，`RespondChatApproval` 保留兼容两参入口）；子会话提问卡片经 `RespondChatSubagentQuestion` 按 childSessionId + requestId 路由，不写父会话消息；进程空闲/参数变更自动重启并 `--resume` 续上下文。
 
 ### 会话 CRUD
 
@@ -395,7 +395,9 @@ AI 对话工作台（活动栏「AI 对话」面板）：**持续会话进程式
 | `GetChatTaskState` | `(taskID) => Promise<ChatTaskState>` | 查询单轮次状态（回复累积文本/claude 会话 id/运行态；不存在返回 null；多轮次恢复用 `ListChatActiveTasks`） | ChatTaskState |
 | `ListChatActiveTasks` | `(chatSessionID) => Promise<ChatTaskState[]>` | 列出会话全部在途轮次（排队+执行中，按开始时间升序；chatSessionID 空 = 全部会话），面板切回恢复用 | ChatTaskState 数组 |
 | `CancelChatTask` | `(taskID) => Promise<boolean>` | 取消对话轮次（执行中发 interrupt 中断当前轮 / 排队中直接摘除），被中断轮部分回复保留入档 | 是否成功 |
-| `RespondChatApproval` | `(requestID, allow) => Promise<void>` | 应答工具授权审批弹窗（`chat-approval:request` 事件驱动）：allow=true 放行（回传原 input 作 updatedInput），false 拒绝（模型收到拒绝原因）；请求不存在/已失效报错 | — |
+| `RespondChatApproval` | `(requestID, allow) => Promise<void>` | 应答工具授权审批弹窗（`chat-approval:request` 事件驱动）：allow=true 放行（回传原 input 作 updatedInput），false 拒绝（模型收到拒绝原因）；请求不存在/已失效报错（兼容旧两参入口，不校验会话归属） | — |
+| `RespondChatApprovalForSession` | `(requestID, sourceSessionID, allow) => Promise<void>` | 带来源会话校验的审批应答：`sourceSessionID` 须等于审批实际发起会话（子会话审批为子 id），父会话代答子审批被拒；前端弹窗统一走本方法 | — |
+| `RespondChatSubagentQuestion` | `(childSessionID, requestID, taskID, answers) => Promise<void>` | 子会话问题卡片应答：按 child+request+task 路由到子会话 stdin 续跑，不写父会话消息；查无/已失效/重复应答报错 | — |
 
 ### 模板 CRUD
 

@@ -133,6 +133,22 @@ describe('renderChatMarkdown - chat-question 卡片', () => {
     expect(html).not.toContain('chat-question-submit')
     expect(html).toContain('<pre')
   })
+
+  it('子会话来源：卡片带 data-source-session-id / data-request-id 与来源标签（父会话恒无锚）', () => {
+    const html = renderChatMarkdown('```chat-question\n' + validCard + '\n```', 'child-1', 'req-child')
+    expect(html).toContain('data-source-session-id="child-1"')
+    expect(html).toContain('data-request-id="req-child"')
+    expect(html).toContain('来自子会话 child-1 的提问')
+    const parentHtml = renderChatMarkdown('```chat-question\n' + validCard + '\n```')
+    expect(parentHtml).not.toContain('data-source-session-id')
+    expect(parentHtml).not.toContain('chat-question-source')
+  })
+
+  it('子会话 id 含 HTML 时来源属性与标签均转义防注入', () => {
+    const html = renderChatMarkdown('```chat-question\n' + validCard + '\n```', '"><img src=x>', '')
+    expect(html).not.toContain('<img src=x>')
+    expect(html).toContain('&lt;img src=x&gt;')
+  })
 })
 
 // ===== 「在终端执行」操作条注入（AI 对话 × 终端联动一期）=====

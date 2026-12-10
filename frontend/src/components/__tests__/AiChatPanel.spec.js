@@ -19,7 +19,8 @@ import {
   RunChat,
   CancelChatTask,
   ListChatActiveTasks,
-  RespondChatApproval,
+  RespondChatApprovalForSession,
+  RespondChatSubagentQuestion,
   ListChatTemplates,
   AddChatTemplate,
   UpdateChatTemplate,
@@ -105,6 +106,8 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   CancelChatTask: vi.fn(() => Promise.resolve(true)),
   ListChatActiveTasks: vi.fn(() => Promise.resolve([])),
   RespondChatApproval: vi.fn(() => Promise.resolve()),
+  RespondChatApprovalForSession: vi.fn(() => Promise.resolve()),
+  RespondChatSubagentQuestion: vi.fn(() => Promise.resolve()),
   GetChatTaskState: vi.fn(() => Promise.resolve(null)),
   ListChatTemplates: vi.fn(() => Promise.resolve([
     { id: 'tpl-dir', scope: 'directory', directoryId: 'chatdir-1', name: '目录模板', content: '目录模板内容' },
@@ -1079,7 +1082,7 @@ describe('AiChatPanel.vue', () => {
       expect(DeleteChatSession).not.toHaveBeenCalled()
     })
 
-    it('chat-approval:request 弹窗允许：RespondChatApproval(requestId, true)', async () => {
+    it('chat-approval:request 弹窗允许：带来源会话调 RespondChatApprovalForSession', async () => {
       wrapper = createWrapper()
       await flushPromises()
 
@@ -1090,10 +1093,10 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
 
       expect(ElMessageBox.confirm).toHaveBeenCalled()
-      expect(RespondChatApproval).toHaveBeenCalledWith('req-1', true)
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-1', 'chatsession-new', true)
     })
 
-    it('chat-approval:request 弹窗拒绝：RespondChatApproval(requestId, false)', async () => {
+    it('chat-approval:request 弹窗拒绝：RespondChatApprovalForSession(requestId, 来源会话, false)', async () => {
       ElMessageBox.confirm.mockRejectedValueOnce('cancel')
       wrapper = createWrapper()
       await flushPromises()
@@ -1104,7 +1107,25 @@ describe('AiChatPanel.vue', () => {
       })
       await flushPromises()
 
-      expect(RespondChatApproval).toHaveBeenCalledWith('req-2', false)
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-2', 'chatsession-new', false)
+    })
+
+    it('子会话审批弹窗显示来源且按子会话 id 应答（父会话不代答）', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-child', chatSessionId: 'child-1', taskId: 'child-task',
+        sourceSessionId: 'child-1', toolName: 'Bash', input: {}, description: '子会话命令'
+      })
+      await flushPromises()
+
+      const confirmArgs = ElMessageBox.confirm.mock.calls.at(-1)
+      expect(confirmArgs[0]).toContain('来源子会话：child-1')
+      expect(confirmArgs[1]).toContain('child-1')
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-child', 'child-1', true)
+      // 不存在以父会话 id 应答子审批的入口（父代答被后端拒绝）
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalledWith('req-child', 'chatsession-new', true)
     })
 
     it('chat-approval:cancelled 撤销队列中的待弹审批', async () => {
@@ -1119,9 +1140,19 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       // 弹窗展示中收到 cancelled：用户应答时后端报已失效（静默降级）
       eventHandlers['chat-approval:cancelled']({ requestId: 'req-3', chatSessionId: 'chatsession-new' })
-      expect(RespondChatApproval).not.toHaveBeenCalled()
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
       wrapper.unmount()
       wrapper = null
+    })
+
+    it('子会话审批取消提示来源子会话', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      eventHandlers['chat-approval:cancelled']({
+        requestId: 'req-child-cancel', chatSessionId: 'child-1',
+        sourceSessionId: 'child-1', reason: '子任务已取消'
+      })
+      expect(ElMessage.info).toHaveBeenCalledWith(expect.stringContaining('child-1'))
     })
 
     it('数据加载完成前卸载也能注销全部监听器（先注册后加载）', async () => {
@@ -1352,6 +1383,40 @@ describe('AiChatPanel.vue', () => {
 
       expect(wrapper.find('.chat-question').exists()).toBe(true)
       expect(wrapper.find('.cmd-run-btn').exists()).toBe(false)
+    })
+    it('子会话问题卡片带来源锚与标签，提交走子会话应答（禁 runChat）', async () => {
+      GetChatSession.mockResolvedValueOnce({
+        id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',
+        createdAt: 1, updatedAt: 100,
+        messages: [
+          {
+            role: 'assistant', timestamp: 2, taskId: 'task-child',
+            sessionId: 'child-1', requestId: 'req-child',
+            content: '```chat-question\n' + JSON.stringify({
+              questions: [{ question: '选择环境', options: [{ label: '测试' }, { label: '生产' }] }]
+            }) + '\n```'
+          }
+        ]
+      })
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      const card = wrapper.find('.chat-question')
+      expect(card.exists()).toBe(true)
+      expect(card.attributes('data-source-session-id')).toBe('child-1')
+      expect(card.attributes('data-request-id')).toBe('req-child')
+      expect(card.text()).toContain('来自子会话 child-1 的提问')
+
+      await card.find('.chat-question-option').trigger('click')
+      await card.find('.chat-question-submit').trigger('click')
+      await flushPromises()
+
+      expect(RespondChatSubagentQuestion).toHaveBeenCalledWith(
+        'child-1', 'req-child', 'task-child', expect.stringContaining('测试')
+      )
+      expect(RunChat).not.toHaveBeenCalled()
+      expect(wrapper.find('.chat-question').classes()).toContain('chat-question-answered')
     })
   })
 

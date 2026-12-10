@@ -1,0 +1,7 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/ai-chat-service.md", "reason": "ChatService 问题围栏、审批协议、父子事件与 settleApprovals 契约"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "App 方法与 model struct 变更须同步 wailsjs 三处"}
+{"file": "docs/spec/e2e-testing.md", "reason": "前端语义锚、mock 单一数据源与单测规范"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "分层覆盖率门禁不降级"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.5 子问题回填与审批上下文详细设计"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 4 实现边界"}

@@ -138,11 +138,15 @@ type ChatTaskRunResult struct {
 // 自动拒绝并经 chat-approval:cancelled 事件通知前端撤弹窗。
 type ChatApprovalRequest struct {
 	RequestID     string         `json:"requestId"`     // 审批请求 id（claude 侧 UUID，应答匹配键）
-	ChatSessionID string         `json:"chatSessionId"` // 所属 WorkBench 会话 id
+	ChatSessionID string         `json:"chatSessionId"` // 实际发起审批的 WorkBench 会话 id（子会话审批为子 id）
 	TaskID        string         `json:"taskId"`        // 所属对话轮次 id（产生该请求的在途轮）
 	ToolName      string         `json:"toolName"`      // 请求授权的工具名（如 Bash/Write）
 	Input         map[string]any `json:"input"`         // 工具入参（弹窗展示；allow 时原样回传作 updatedInput）
 	Description   string         `json:"description"`   // 工具调用描述（弹窗展示辅助）
+	// SourceSessionID 为审批来源子会话 id（P1 阶段 4）：子会话工具审批填子 id，
+	// 普通父会话审批恒空串保持旧形态；前端据此显示来源并禁止父会话代答。
+	// 基础 string 字段；本结构仅作事件载荷，wails 不生成 models.ts 类，无需绑定同步。
+	SourceSessionID string `json:"sourceSessionId,omitempty"`
 }
 
 // ChatDirectory AI 对话侧栏常用目录项。

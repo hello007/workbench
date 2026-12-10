@@ -95,6 +95,24 @@ func (a *App) RespondChatApproval(requestID string, allow bool) error {
 	return a.chatSvc.RespondChatApproval(requestID, allow)
 }
 
+// RespondChatApprovalForSession 带来源会话校验的审批应答：sourceSessionID 须等于
+// 审批记录的实际发起会话，父会话代答子会话审批会被拒绝。
+func (a *App) RespondChatApprovalForSession(requestID, sourceSessionID string, allow bool) error {
+	if a.chatSvc == nil {
+		return errors.New("AI 对话服务未初始化")
+	}
+	return a.chatSvc.RespondChatApprovalForSession(requestID, sourceSessionID, allow)
+}
+
+// RespondChatSubagentQuestion 按 childSessionId + requestId + taskId 路由子会话问题
+// 卡片应答（answers 为按题序拼好的选择文本），经子会话 stdin 续跑，不写父会话消息。
+func (a *App) RespondChatSubagentQuestion(childSessionID, requestID, taskID, answers string) error {
+	if a.chatSvc == nil {
+		return errors.New("AI 对话服务未初始化")
+	}
+	return a.chatSvc.RespondChatSubagentQuestion(childSessionID, requestID, taskID, answers)
+}
+
 // GetChatTaskState 查询对话任务状态（回复累积文本、claude 会话 id、运行态）。
 // 任务不存在返回 nil。
 func (a *App) GetChatTaskState(taskID string) *model.ChatTaskState {

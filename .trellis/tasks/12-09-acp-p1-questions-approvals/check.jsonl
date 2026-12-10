@@ -1,0 +1,5 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对问题/审批/父子事件与 settleApprovals 契约"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对 wailsjs 三处同步"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对覆盖率门禁不降级"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.5 阶段 4 验收依据"}

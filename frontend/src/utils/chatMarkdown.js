@@ -55,11 +55,14 @@ const md = new MarkdownIt({
  * 渲染 markdown 文本为 HTML（AI 对话 assistant 回复专用）。
  * 输入来自 claude CLI 回复文本，html:false 保证原始 HTML 被转义不注入。
  * @param {string} text markdown 文本
+ * @param {string} sourceSessionId 子会话来源 id（P1 阶段 4）：非空时在 chat-question
+ *   卡片根输出 data-source-session-id 锚与来源标签，父会话提问恒传空串。
+ * @param {string} requestId 委派稳定键：随来源一起传给卡片供应答路由
  * @returns {string} HTML
  */
-export function renderChatMarkdown(text) {
+export function renderChatMarkdown(text, sourceSessionId = '', requestId = '') {
   if (!text) return ''
-  return md.render(String(text))
+  return md.render(String(text), { sourceSessionId, requestId })
 }
 
 // ===== chat-question 选择题卡片渲染 =====
@@ -101,10 +104,19 @@ function parseChatQuestion(content) {
  * 选项 data-q/data-idx 供点击委托定位；多选题项带 data-multi 与提示文案；
  * 提交按钮初始 disabled，选中任一项后由点击委托启用。
  * @param {Array} questions 已校验的问题数组
+ * @param {string} sourceSessionId 子会话来源 id（空 = 父会话提问，不输出来源锚）
+ * @param {string} requestId 委派稳定键（子会话卡片输出 data-request-id 供应答路由）
  * @returns {string} HTML
  */
-function renderChatQuestionCard(questions) {
+function renderChatQuestionCard(questions, sourceSessionId = '', requestId = '') {
   const esc = md.utils.escapeHtml
+  const source = sourceSessionId ? String(sourceSessionId) : ''
+  const sourceAttr = source
+    ? ` data-source-session-id="${esc(source)}" data-request-id="${esc(requestId || '')}"`
+    : ''
+  const sourceLabel = source
+    ? `<div class="chat-question-source">来自子会话 ${esc(source)} 的提问</div>`
+    : ''
   const items = questions
     .map((q, qi) => {
       const multi = q.multiSelect === true
@@ -129,7 +141,8 @@ function renderChatQuestionCard(questions) {
     })
     .join('')
   return (
-    '<div class="chat-question">' +
+    `<div class="chat-question"${sourceAttr}>` +
+    sourceLabel +
     items +
     '<div class="chat-question-actions">' +
     '<button type="button" class="chat-question-submit" disabled>发送选择</button>' +
@@ -199,5 +212,5 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
     const preHtml = defaultFence(tokens, idx, options, env, self)
     return shouldWrapCmdRun(token) ? wrapCmdRun(preHtml) : preHtml
   }
-  return renderChatQuestionCard(questions)
+  return renderChatQuestionCard(questions, env?.sourceSessionId || '', env?.requestId || '')
 }

@@ -14,7 +14,7 @@ import {
   RunChat,
   CancelChatTask,
   ListChatActiveTasks,
-  RespondChatApproval,
+  RespondChatSubagentQuestion,
   ListChatTemplates,
   AddChatTemplate,
   UpdateChatTemplate,
@@ -555,6 +555,19 @@ export const useAiChatStore = defineStore('aiChat', () => {
     if (sessionId === selectedChatSessionId.value) {
       await selectChatSession(sessionId)
     }
+    // 子会话提问卡片回填父会话消息流：子轮次 done 后流式气泡被摘除，但提问
+    // 卡片须留在父会话视图供用户继续作答（P0 子会话投影纯内存，不落盘，
+    // 切会话重载后消失符合既有边界）。
+    if (result?.sessionId && result?.reply && result.sessionId !== result.chatSessionId) {
+      chatMessages.value = [
+        ...chatMessages.value,
+        {
+          role: 'assistant', content: result.reply, timestamp: Date.now(),
+          taskId: result.taskId, sessionId: result.sessionId,
+          requestId: result.requestId || ''
+        }
+      ]
+    }
     return true
   }
 
@@ -662,20 +675,41 @@ export const useAiChatStore = defineStore('aiChat', () => {
   })
 
   // ===== 选择题卡片域 =====
-  // 已提交的 chat-question 卡片：key = `${chatSessionId}:${taskId}`。
+  // 已提交的 chat-question 卡片：key = `${childSessionId}:${taskId}:${requestId}`。
+  // 普通父会话提问 requestId 为空时保持旧形态 `${sessionId}:${taskId}`；
+  // 子会话按 childSessionId 分桶（父会话 id 不参与），避免同 taskId 串桶。
   // 仅内存态（PRD B8 决策）：切换会话往返保留置灰，应用重启后恢复为未答可再点。
   const answeredChatQuestions = ref({})
 
+  const questionKey = (sessionId, taskId, requestId) =>
+    requestId ? `${sessionId}:${taskId}:${requestId}` : `${sessionId}:${taskId}`
+
   /** 指定会话的指定任务回复中的选择题卡片是否已提交过答案。 */
-  function isChatQuestionAnswered(sessionId, taskId) {
-    return !!(sessionId && taskId && answeredChatQuestions.value[`${sessionId}:${taskId}`])
+  function isChatQuestionAnswered(sessionId, taskId, requestId = '') {
+    return !!(sessionId && taskId && answeredChatQuestions.value[questionKey(sessionId, taskId, requestId)])
   }
 
   /** 标记选择题卡片已提交答案（提交成功后调用，置灰防重复提交）。 */
-  function markChatQuestionAnswered(sessionId, taskId) {
+  function markChatQuestionAnswered(sessionId, taskId, requestId = '') {
     if (sessionId && taskId) {
-      answeredChatQuestions.value[`${sessionId}:${taskId}`] = true
+      answeredChatQuestions.value = {
+        ...answeredChatQuestions.value,
+        [questionKey(sessionId, taskId, requestId)]: true
+      }
     }
+  }
+
+  /**
+   * 子会话问题卡片应答：按 childSessionId + requestId + taskId 路由到子会话 stdin，
+   * 禁走 runChat（否则写成父会话消息）。成功后标记已答防重复提交，错误向上冒泡。
+   * @param {string} childSessionId 子会话 id（来源锚 data-source-session-id）
+   * @param {string} taskId 产生问题的子轮次 id
+   * @param {string} requestId 委派稳定键
+   * @param {string} answers 按题序拼好的选择文本（含问题索引与选项值）
+   */
+  async function respondChatSubagentQuestion(childSessionId, taskId, requestId, answers) {
+    await RespondChatSubagentQuestion(childSessionId, requestId, taskId, answers)
+    markChatQuestionAnswered(childSessionId, taskId, requestId)
   }
 
   // ===== 配置域（PR3）=====
@@ -797,7 +831,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
     availableDiscoveredSkills,
     // 选择题卡片域
     isChatQuestionAnswered,
-    markChatQuestionAnswered
+    markChatQuestionAnswered,
+    respondChatSubagentQuestion
   }
 })
 

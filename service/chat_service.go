@@ -185,12 +185,13 @@ type chatSessionRuntime struct {
 // 生命周期：pump 解析到请求注册 → 前端弹窗应答（RespondChatApproval 写 stdin
 // control_response）→ 或所属轮结束/进程退出时自动拒绝（settleApprovals）。
 type chatApproval struct {
-	requestID     string
-	chatSessionID string
-	turnID        string
-	toolName      string
-	input         map[string]any
-	description   string
+	requestID       string
+	chatSessionID   string
+	sourceSessionID string // 子会话审批的来源子会话 id（父会话审批为空）
+	turnID          string
+	toolName        string
+	input           map[string]any
+	description     string
 }
 
 // ChatService AI 对话服务：多会话持续式对话的会话 CRUD、消息持久化与
@@ -217,20 +218,21 @@ type chatApproval struct {
 //   - data/ai_chat/messages/<sessionId>.json 每会话消息数组
 //   - data/ai_chat/directories.json        侧栏常用目录项（AI 对话入口列表）
 type ChatService struct {
-	ctx            context.Context
-	sinkHolder            // 事件出口持有器（chat-task:*/chat-approval:* 事件推送），构造注入 + serve 模式经 SetEventSink 切换
-	dataDir        string // 存储根目录 data/ai_chat/
-	mu             sync.Mutex
-	sessions       map[string]*chatSessionRuntime   // 常驻进程注册表（chatSessionID → 运行时）
-	turns          map[string]*chatTurnRuntime      // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
-	approvals      map[string]*chatApproval         // 待应答审批（requestID → 审批）
-	subagents      map[string]string                // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
-	delegations    map[string]*chatDelegationRecord // P1 委派幂等表（requestId → 工作记录），纯内存态、不落盘
-	eventSeqs      map[string]int                   // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
-	eventEmitMu    sync.Mutex                       // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
-	procSem        chan struct{}                    // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
-	processFactory chatProcessFactory               // 子进程工厂（测试注入 fake）
-	mcpIPCs        map[string]*chatMcpIPCServer     // P1 本地 MCP bridge 回环端点（父会话 id → 端点，懒启动，跨会话不串）
+	ctx               context.Context
+	sinkHolder               // 事件出口持有器（chat-task:*/chat-approval:* 事件推送），构造注入 + serve 模式经 SetEventSink 切换
+	dataDir           string // 存储根目录 data/ai_chat/
+	mu                sync.Mutex
+	sessions          map[string]*chatSessionRuntime   // 常驻进程注册表（chatSessionID → 运行时）
+	turns             map[string]*chatTurnRuntime      // 在途轮次注册表（taskID → 轮；终态/失败即摘除）
+	approvals         map[string]*chatApproval         // 待应答审批（requestID → 审批）
+	subagents         map[string]string                // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
+	delegations       map[string]*chatDelegationRecord // P1 委派幂等表（requestId → 工作记录），纯内存态、不落盘
+	answeredQuestions map[string]bool                  // 子会话问题已答标记（child:task:request → true），纯内存态、防重复应答
+	eventSeqs         map[string]int                   // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
+	eventEmitMu       sync.Mutex                       // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
+	procSem           chan struct{}                    // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
+	processFactory    chatProcessFactory               // 子进程工厂（测试注入 fake）
+	mcpIPCs           map[string]*chatMcpIPCServer     // P1 本地 MCP bridge 回环端点（父会话 id → 端点，懒启动，跨会话不串）
 	// delegationEnabled P1 委派工具面开关：仅生产装配打开；测试默认关闭，
 	// 不启动 IPC 监听（防 goleak 门禁拦截无 close 的存量测试）。
 	delegationEnabled bool
@@ -245,20 +247,21 @@ type ChatService struct {
 // NewChatService 创建 AI 对话服务。dataDir 为存储根目录（data/ai_chat/）。
 func NewChatService(ctx context.Context, dataDir string) *ChatService {
 	s := &ChatService{
-		ctx:            ctx,
-		dataDir:        dataDir,
-		sessions:       make(map[string]*chatSessionRuntime),
-		turns:          make(map[string]*chatTurnRuntime),
-		approvals:      make(map[string]*chatApproval),
-		subagents:      make(map[string]string),
-		delegations:    make(map[string]*chatDelegationRecord),
-		eventSeqs:      make(map[string]int),
-		procSem:        make(chan struct{}, chatMaxConcurrent),
-		processFactory: newExecChatProcess,
-		mcpIPCs:        make(map[string]*chatMcpIPCServer),
-		idleTimeout:    chatIdleTimeout,
-		turnTimeout:    chatTurnTimeout,
-		scanInterval:   chatIdleScanInterval,
+		ctx:               ctx,
+		dataDir:           dataDir,
+		sessions:          make(map[string]*chatSessionRuntime),
+		turns:             make(map[string]*chatTurnRuntime),
+		approvals:         make(map[string]*chatApproval),
+		subagents:         make(map[string]string),
+		delegations:       make(map[string]*chatDelegationRecord),
+		answeredQuestions: make(map[string]bool),
+		eventSeqs:         make(map[string]int),
+		procSem:           make(chan struct{}, chatMaxConcurrent),
+		processFactory:    newExecChatProcess,
+		mcpIPCs:           make(map[string]*chatMcpIPCServer),
+		idleTimeout:       chatIdleTimeout,
+		turnTimeout:       chatTurnTimeout,
+		scanInterval:      chatIdleScanInterval,
 	}
 	s.SetEventSink(NewWailsEventSink(ctx))
 	return s
@@ -1422,11 +1425,31 @@ func chatTaskSortKey(st model.ChatTaskState) int64 {
 // （模型收到拒绝原因后可调整方案）。请求不存在或已失效（所属轮结束/进程退出
 // 时已自动拒绝）报错。
 func (s *ChatService) RespondChatApproval(requestID string, allow bool) error {
+	return s.respondChatApproval(requestID, "", allow)
+}
+
+// RespondChatApprovalForSession 带会话上下文的工具授权应答：sourceSessionID 须与
+// 审批记录的实际发起会话一致（普通父审批等于父 id，子审批等于子 id），不一致
+// 一律拒绝——父会话不得代答子会话的工具授权。前端审批弹窗统一走本方法。
+func (s *ChatService) RespondChatApprovalForSession(requestID, sourceSessionID string, allow bool) error {
+	if strings.TrimSpace(sourceSessionID) == "" {
+		return fmt.Errorf("审批应答缺少来源会话")
+	}
+	return s.respondChatApproval(requestID, sourceSessionID, allow)
+}
+
+// respondChatApproval 应答内部单点：expectedSessionID 非空时校验审批归属会话
+// （防父代答），空串为兼容旧两参入口。其余逻辑与既有审批协议一致。
+func (s *ChatService) respondChatApproval(requestID, expectedSessionID string, allow bool) error {
 	s.mu.Lock()
 	ap, ok := s.approvals[requestID]
 	if !ok {
 		s.mu.Unlock()
 		return fmt.Errorf("审批请求不存在或已失效")
+	}
+	if expectedSessionID != "" && ap.chatSessionID != expectedSessionID {
+		s.mu.Unlock()
+		return fmt.Errorf("审批请求不属于该会话，不能代答")
 	}
 	rt := s.sessions[ap.chatSessionID]
 	if rt == nil || rt.stdin == nil {
@@ -1447,6 +1470,71 @@ func (s *ChatService) RespondChatApproval(requestID string, allow bool) error {
 	}
 	if err := writeChatStdinLine(stdin, line); err != nil {
 		return fmt.Errorf("写入审批应答失败: %w", err)
+	}
+	return nil
+}
+
+// RespondChatSubagentQuestion 按 childSessionId + requestId + taskId 路由子会话问题
+// 卡片应答：answers 为前端按题序拼好的文本（含问题索引与选项值），经子会话 stdin
+// 作为下一轮 user 消息写入，不调用 RunChat、不写成父会话消息。
+// 校验：子会话须仍在委派表在途、轮次匹配、未重复应答；终态/查均无错不静默吞。
+func (s *ChatService) RespondChatSubagentQuestion(childSessionID, requestID, taskID, answers string) error {
+	if strings.TrimSpace(childSessionID) == "" || strings.TrimSpace(requestID) == "" ||
+		strings.TrimSpace(taskID) == "" || strings.TrimSpace(answers) == "" {
+		return model.NewAppError(model.ErrCodeChatDelegateNotFound, "子会话问题应答参数不完整")
+	}
+	answerKey := childSessionID + ":" + taskID + ":" + requestID
+	s.mu.Lock()
+	rt := s.sessions[childSessionID]
+	if rt == nil || rt.eventChatSessionID == "" {
+		s.mu.Unlock()
+		return model.NewAppError(model.ErrCodeChatDelegateNotFound, "子会话不存在或已结束，无法应答")
+	}
+	rec := s.delegations[requestID]
+	if rec == nil || rec.childSessionID != childSessionID || rec.taskID != taskID ||
+		rec.status == chatDelegationFailed || rec.status == chatDelegationCancelled {
+		s.mu.Unlock()
+		return model.NewAppError(model.ErrCodeChatDelegateNotFound, "该子会话问题已失效，无法应答")
+	}
+	// 提问轮结束时委派记录已是 done（子轮次 result 收尾统一回填），但回复含
+	// chat-question 围栏表示仍在等用户选择，此类 done 允许应答；普通 done 拒绝。
+	if rec.status == chatDelegationDone && !strings.Contains(rec.reply, "```chat-question") {
+		s.mu.Unlock()
+		return model.NewAppError(model.ErrCodeChatDelegateNotFound, "该子会话任务已结束，无法应答")
+	}
+	if s.answeredQuestions[answerKey] {
+		s.mu.Unlock()
+		return fmt.Errorf("该问题已应答，请勿重复提交")
+	}
+	// 与 RunChat 同口径排队注入：子会话已有在途轮时追加队尾，前序 result 后写入 stdin。
+	if rt.proc == nil {
+		s.mu.Unlock()
+		return model.NewAppError(model.ErrCodeChatDelegateNotFound, "子会话进程已退出，无法应答")
+	}
+	turn := &chatTurnRuntime{
+		id:            newChatTaskID(),
+		chatSessionID: childSessionID,
+		requestID:     requestID,
+		prompt:        answers,
+	}
+	rt.queue = append(rt.queue, turn)
+	s.turns[turn.id] = turn
+	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
+	s.answeredQuestions[answerKey] = true
+	s.mu.Unlock()
+
+	s.emitChatTaskEvent("chat-task:queued", map[string]any{
+		"taskId":        turn.id,
+		"chatSessionId": eventChatSessionID,
+		"sessionId":     eventSessionID,
+		"workState":     model.ChatWorkStateWaiting,
+		"requestId":     requestID,
+	}, eventChatSessionID, eventSessionID)
+	if err := s.advanceSession(rt); err != nil {
+		s.mu.Lock()
+		delete(s.answeredQuestions, answerKey)
+		s.mu.Unlock()
+		return fmt.Errorf("写入子会话应答失败: %w", err)
 	}
 	return nil
 }
@@ -1870,15 +1958,21 @@ func (s *ChatService) registerApproval(rt *chatSessionRuntime, cr *chatControlRe
 		input:         cr.Request.Input,
 		description:   cr.Request.Description,
 	}
+	// 子会话审批带来源会话 id（基础 string，父会话恒空），供前端弹窗显示来源
+	// 并在应答时校验会话归属（父不可代答）。
+	if rt.eventChatSessionID != "" {
+		ap.sourceSessionID = rt.chatSessionID
+	}
 	s.approvals[ap.requestID] = ap
 	s.mu.Unlock()
 	s.emitCurrent("chat-approval:request", model.ChatApprovalRequest{
-		RequestID:     ap.requestID,
-		ChatSessionID: ap.chatSessionID,
-		TaskID:        ap.turnID,
-		ToolName:      ap.toolName,
-		Input:         ap.input,
-		Description:   ap.description,
+		RequestID:       ap.requestID,
+		ChatSessionID:   ap.chatSessionID,
+		TaskID:          ap.turnID,
+		ToolName:        ap.toolName,
+		Input:           ap.input,
+		Description:     ap.description,
+		SourceSessionID: ap.sourceSessionID,
 	})
 }
 
@@ -2062,9 +2156,10 @@ func (s *ChatService) settleApprovals(chatSessionID, turnID, reason string) {
 			_ = writeChatStdinLine(stdin, chatControlResponseLine(ap.requestID, false, reason, nil))
 		}
 		s.emitCurrent("chat-approval:cancelled", map[string]any{
-			"requestId":     ap.requestID,
-			"chatSessionId": ap.chatSessionID,
-			"reason":        reason,
+			"requestId":       ap.requestID,
+			"chatSessionId":   ap.chatSessionID,
+			"sourceSessionId": ap.sourceSessionID,
+			"reason":          reason,
 		})
 	}
 }

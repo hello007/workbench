@@ -280,6 +280,8 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   CancelChatTask: false,
   ListChatActiveTasks: [],
   RespondChatApproval: null,
+  RespondChatApprovalForSession: null,
+  RespondChatSubagentQuestion: null,
   GetChatTaskState: null,
   // PR3 模板与执行配置：GetChatSettings 给默认值（default + 空 model），
   // 组件挂载即调，空对象会破坏权限模式下拉的取值绑定

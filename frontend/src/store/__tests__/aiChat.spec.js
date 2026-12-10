@@ -16,7 +16,7 @@ import {
   RunChat,
   CancelChatTask,
   ListChatActiveTasks,
-  RespondChatApproval,
+  RespondChatSubagentQuestion,
   ListChatTemplates,
   AddChatTemplate,
   UpdateChatTemplate,
@@ -63,6 +63,7 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   CancelChatTask: vi.fn(() => Promise.resolve(true)),
   ListChatActiveTasks: vi.fn(() => Promise.resolve([])),
   RespondChatApproval: vi.fn(() => Promise.resolve()),
+  RespondChatSubagentQuestion: vi.fn(() => Promise.resolve()),
   GetChatTaskState: vi.fn(() => Promise.resolve(null)),
   ListChatTemplates: vi.fn(() => Promise.resolve([
     { id: 'tpl-dir', scope: 'directory', directoryId: 'chatdir-1', name: '目录模板', content: 'D' },
@@ -966,5 +967,54 @@ describe('aiChatStore 选择题卡片域', () => {
     expect(store.isChatQuestionAnswered('', 't1')).toBe(false)
     expect(store.isChatQuestionAnswered('s1', '')).toBe(false)
     expect(store.isChatQuestionAnswered(undefined, undefined)).toBe(false)
+  })
+
+  it('子会话已答 key 扩为 child:task:request；普通父提问兼容旧形态', () => {
+    const store = useAiChatStore()
+    store.markChatQuestionAnswered('child-1', 't1', 'req-1')
+    expect(store.isChatQuestionAnswered('child-1', 't1', 'req-1')).toBe(true)
+    expect(store.isChatQuestionAnswered('child-1', 't1')).toBe(false)
+    expect(store.isChatQuestionAnswered('child-1', 't1', 'req-2')).toBe(false)
+    expect(store.isChatQuestionAnswered('parent-1', 't1', 'req-1')).toBe(false)
+    // 父会话旧形态仍按 session:task 命中
+    store.markChatQuestionAnswered('parent-1', 't2')
+    expect(store.isChatQuestionAnswered('parent-1', 't2')).toBe(true)
+  })
+
+  it('respondChatSubagentQuestion 按子会话路由应答，成功后标记已答、错误向上冒泡', async () => {
+    const store = useAiChatStore()
+    RespondChatSubagentQuestion.mockResolvedValueOnce(undefined)
+    await store.respondChatSubagentQuestion('child-1', 't1', 'req-1', '1. 选环境：测试')
+    expect(RespondChatSubagentQuestion).toHaveBeenCalledWith(
+      'child-1', 'req-1', 't1', '1. 选环境：测试'
+    )
+    expect(store.isChatQuestionAnswered('child-1', 't1', 'req-1')).toBe(true)
+
+    RespondChatSubagentQuestion.mockRejectedValueOnce(new Error('已失效'))
+    await expect(store.respondChatSubagentQuestion('child-1', 't2', 'req-2', '答案'))
+      .rejects.toThrow('已失效')
+    expect(store.isChatQuestionAnswered('child-1', 't2', 'req-2')).toBe(false)
+  })
+
+  it('子轮次 done 把提问卡片回填父会话消息流（带来源/requestId，纯内存）', async () => {
+    const store = await setupWithDirectory()
+    await store.selectChatSession('chatsession-new')
+    const baseCount = store.chatMessages.length
+    store.chatTasks = {
+      'task-child': {
+        taskId: 'task-child', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+        status: 'running', workState: 'running'
+      }
+    }
+    await store.handleChatTaskDone({
+      taskId: 'task-child', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+      requestId: 'req-child', reply: '```chat-question\n{"questions":[]}\n```'
+    })
+    expect(store.chatMessages.length).toBe(baseCount + 1)
+    const msg = store.chatMessages.at(-1)
+    expect(msg.sessionId).toBe('child-1')
+    expect(msg.requestId).toBe('req-child')
+    expect(msg.taskId).toBe('task-child')
+    expect(msg.content).toContain('chat-question')
   })
 })

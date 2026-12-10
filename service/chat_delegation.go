@@ -570,6 +570,8 @@ func (s *ChatService) finishDelegationForTurn(rt *chatSessionRuntime, turnID, re
 			rec.reply = reply
 			rec.errMsg = ""
 		}
+		// 子轮次终态后不再接受该问题的重复应答，清理内存标记防长期驻留。
+		delete(s.answeredQuestions, rt.chatSessionID+":"+turnID+":"+rec.requestID)
 		return
 	}
 }
