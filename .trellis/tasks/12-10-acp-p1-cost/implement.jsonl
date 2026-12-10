@@ -1,0 +1,6 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "成本不变量、result 行与 transcript usage 消费面、父子事件契约"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "新增 model 字段/App 签名须同步 wailsjs 三处，禁具名 string"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 Stats.TotalCostUSD 口径，验证子成本不进入聚合"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "后端分层门禁与前端 70% 门禁不降级"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.6 成本取数、token 隔离与验证口径详细设计"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 5 实现边界"}

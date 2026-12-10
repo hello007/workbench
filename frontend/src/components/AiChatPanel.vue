@@ -192,6 +192,10 @@
                      P0 仅运行时投影，不落盘、不提供子会话独立入口 -->
                 <div v-if="msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId" class="chat-subagent-tag">
                   子会话 {{ msg.sessionId }}
+                  <!-- 子成本只展示在子任务卡片：值来自子轮次 done 载荷，父消息无该字段 -->
+                  <span v-if="msg.costUsd > 0" class="chat-subagent-cost" :data-cost-usd="msg.costUsd">
+                    子任务成本 ${{ msg.costUsd }}
+                  </span>
                 </div>
                 <!-- 断线恢复：后端查无时不把历史 running/requires_action 当当前态，
                      保留占位供用户重试查询（重试走既有 restoreChatTaskState） -->
@@ -2032,6 +2036,13 @@ watch(() => uiStore.activePanel, (panel) => {
   color: var(--primary-color);
   font-size: 11px;
   word-break: break-all;
+}
+/* 子任务成本：仅子会话卡片展示，父消息/汇总不渲染 */
+.chat-subagent-cost {
+  margin-left: var(--spacing-xs);
+  padding-left: var(--spacing-xs);
+  border-left: 1px solid color-mix(in srgb, var(--primary-color) 40%, transparent);
+  white-space: nowrap;
 }
 /* 断线恢复 unknown 占位：与流式正文区分，提供重试查询入口 */
 .chat-unknown-hint {

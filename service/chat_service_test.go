@@ -1874,7 +1874,7 @@ func TestParseChatStreamLine_Thinking(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			kind, text, _, _, _, thinking := parseChatStreamLine(tc.line)
+			kind, text, _, _, _, thinking, _ := parseChatStreamLine(tc.line)
 			if kind != chatStreamText {
 				t.Errorf("kind: got %v want chatStreamText", kind)
 			}

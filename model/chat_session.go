@@ -130,6 +130,11 @@ type ChatTaskRunResult struct {
 	// RequestID 为委派调用方稳定键（P1）：done 帧经事件出口按 taskId 反查幂等表回填，
 	// 轮次已摘除后仍可取到；普通会话轮次恒空串。基础 string 字段。
 	RequestID string `json:"requestId,omitempty"`
+	// CostUSD 为本轮 result 行的 total_cost_usd（P1 阶段 5），仅子会话轮次回填，
+	// 供前端子任务卡片展示；父会话轮次恒 0。展示字段，禁累加到父会话或 M4 聚合。
+	// 基础 float64 类型（禁具名 string）；本结构仅作事件载荷，不进 App 方法签名，
+	// wails 不生成 models.ts 类。
+	CostUSD float64 `json:"costUsd,omitempty"`
 }
 
 // ChatApprovalRequest 工具授权请求（claude control_request/can_use_tool），

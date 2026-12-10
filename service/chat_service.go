@@ -158,6 +158,7 @@ type chatTurnRuntime struct {
 	timedOut        bool            // watchdog 判定轮超时（done.Error 展示超时文案）
 	finished        bool            // 终态收尾单次认领：result 收尾（pump）与 stdin 写失败收尾（advanceSession）为并发双 finalizer，先持锁认领者发 done，防同轮双 done
 	claudeSessionID string          // claude 会话 id（result 事件提取，done 载荷回传）
+	resultReceived  bool            // 本轮 result 已认领：防止同一轮重复 result 被重复收尾
 }
 
 // chatSessionRuntime 一个会话的常驻 claude 进程运行时：进程存活期间承载该会话
@@ -177,6 +178,7 @@ type chatSessionRuntime struct {
 	queue              []*chatTurnRuntime // Go 侧排队轮次（FIFO，前序轮 result 后才写 stdin，可取消）
 	executing          *chatTurnRuntime   // 当前执行轮（nil = 空闲）
 	claudeSessionID    string             // claude 会话 id：spawn 时预载会话元数据（respawn --resume 依据），init/result 事件刷新；兼作 chat-question 声明注入判定（空 = claude 会话首条消息）
+	resultEligible     bool               // 本轮自 stdin 写入以来已观测到本轮输出（init/assistant/审批）：result 认领前置证据，防上一轮重复 result 错挂下一轮
 	lastActive         time.Time          // 最近轮次活动时刻（空闲回收起算）
 	semRelease         sync.Once          // 进程槽位归还单次保护（pump 收尾与 spawn 失败清理双路径）
 }
@@ -236,6 +238,10 @@ type ChatService struct {
 	// delegationEnabled P1 委派工具面开关：仅生产装配打开；测试默认关闭，
 	// 不启动 IPC 监听（防 goleak 门禁拦截无 close 的存量测试）。
 	delegationEnabled bool
+	// historySvc 与生产 aiFuncSvc.historySvc 指向同一 data 根的 M4 历史服务，
+	// 作为委派路径的可观测依赖：子成本只展示不汇总，委派路径禁止经此入口归档；
+	// 测试据同一实例断言零写入（若将来有人在此写子成本，断言必然变红）。
+	historySvc *AiTaskHistoryService
 
 	// 生命周期参数（构造时从全局默认取值快照；测试注入短时限改实例字段，
 	// 不改全局 var——watchdog goroutine 与测试 defer 恢复全局变量存在竞态窗口）
@@ -259,6 +265,7 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		procSem:           make(chan struct{}, chatMaxConcurrent),
 		processFactory:    newExecChatProcess,
 		mcpIPCs:           make(map[string]*chatMcpIPCServer),
+		historySvc:        NewAiTaskHistoryService(filepath.Dir(dataDir)),
 		idleTimeout:       chatIdleTimeout,
 		turnTimeout:       chatTurnTimeout,
 		scanInterval:      chatIdleScanInterval,
@@ -1598,14 +1605,16 @@ type chatControlRequest struct {
 // thinking 字段——与 parseStreamLine 同形态），仅流式透传展示，不进回复正文。
 // 注意：不采集流内 usage——result 事件 usage 是会话累计值、assistant 事件 usage
 // 在 GLM 通道为全 0 占位，均非上下文大小；上下文口径见 transcriptContextTokens。
-func parseChatStreamLine(line string) (kind chatStreamKind, text, sessionID string, approval *chatControlRequest, resultError string, thinking string) {
+// result 行的 total_cost_usd 作为展示字段返回（costUSD）：仅子会话轮次消费，
+// 不参与父上下文/父成本/M4 聚合。
+func parseChatStreamLine(line string) (kind chatStreamKind, text, sessionID string, approval *chatControlRequest, resultError string, thinking string, costUSD float64) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
 		return
 	}
 	var ev streamEvent
 	if err := json.Unmarshal([]byte(trimmed), &ev); err != nil {
-		return chatStreamText, line + "\n", "", nil, "", ""
+		return chatStreamText, line + "\n", "", nil, "", "", 0
 	}
 	if ev.SessionID != "" {
 		sessionID = ev.SessionID
@@ -1628,7 +1637,7 @@ func parseChatStreamLine(line string) (kind chatStreamKind, text, sessionID stri
 				}
 			}
 		}
-		return chatStreamText, sb.String(), sessionID, nil, "", tb.String()
+		return chatStreamText, sb.String(), sessionID, nil, "", tb.String(), 0
 	case ev.Type == "result":
 		if ev.IsError || (ev.Subtype != "" && ev.Subtype != "success") {
 			resultError = strings.TrimSpace(ev.Result)
@@ -1636,17 +1645,17 @@ func parseChatStreamLine(line string) (kind chatStreamKind, text, sessionID stri
 				resultError = fmt.Sprintf("claude 执行失败（%s）", ev.Subtype)
 			}
 		}
-		return chatStreamResult, "", sessionID, nil, resultError, ""
+		return chatStreamResult, "", sessionID, nil, resultError, "", ev.TotalCostUSD
 	case ev.Type == "system" && ev.Subtype == "init":
-		return chatStreamInit, "", sessionID, nil, "", ""
+		return chatStreamInit, "", sessionID, nil, "", "", 0
 	case ev.Type == "control_request":
 		var cr chatControlRequest
 		if uerr := json.Unmarshal([]byte(trimmed), &cr); uerr != nil || cr.Request.Subtype != "can_use_tool" {
-			return chatStreamOther, "", sessionID, nil, "", ""
+			return chatStreamOther, "", sessionID, nil, "", "", 0
 		}
-		return chatStreamApproval, "", sessionID, &cr, "", ""
+		return chatStreamApproval, "", sessionID, &cr, "", "", 0
 	case ev.Type == "control_response":
-		return chatStreamControlResp, "", sessionID, nil, "", ""
+		return chatStreamControlResp, "", sessionID, nil, "", "", 0
 	}
 	return
 }
@@ -1725,6 +1734,9 @@ func (s *ChatService) advanceSession(rt *chatSessionRuntime) error {
 	rt.queue = rt.queue[1:]
 	rt.executing = turn
 	turn.startedAt = time.Now()
+	// result 归属校验：一轮一条 result，且本轮先有 init/文本/审批输出。
+	// 推进下一轮时清零证据，上一轮重复 result 到达时不得认领为本轮结果。
+	rt.resultEligible = false
 	rt.lastActive = time.Now()
 	stdin := rt.stdin
 	// chat-question 环境声明注入判定：仅 claude 会话第一条消息（rt 未收到任何
@@ -1784,7 +1796,7 @@ func (s *ChatService) pumpSession(rt *chatSessionRuntime, stdout io.ReadCloser) 
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024) // 单行上限 4MB（长 JSON 事件）
 
 	for scanner.Scan() {
-		kind, text, sessionID, approval, resultErr, thinking := parseChatStreamLine(scanner.Text())
+		kind, text, sessionID, approval, resultErr, thinking, costUSD := parseChatStreamLine(scanner.Text())
 		switch kind {
 		case chatStreamInit, chatStreamResult:
 			// claude session id 刷新（init 每轮重复出现；result 也携带）——
@@ -1793,16 +1805,45 @@ func (s *ChatService) pumpSession(rt *chatSessionRuntime, stdout io.ReadCloser) 
 			if sessionID != "" {
 				rt.claudeSessionID = sessionID
 			}
+			if kind == chatStreamInit {
+				// system/init 每轮重复出现：本轮输出证据成立，result 才可被认领
+				rt.resultEligible = true
+			}
+			// result 认领边界：claude stream-json result 行不含轮次标识，同一会话
+			// 所有轮次的 session_id 相同——第二轮已产出 init/文本后，其真实 result
+			// 与首轮迟到的重复 result 在协议层完全不可区分。故只在「本轮尚无输出证据」
+			// 的可判定窗口内用 resultEligible 防重复帧错挂；窗口打开后迟到重复帧的
+			// 错挂属 stream-json 无轮次标识的固有残余风险，不引入输出证据/计数类
+			// 推断（该类推断会吞噬真实 result）。
+			// 错误 result 例外：CLI 可能在 prompt 写入后不产出任何可见事件就直接
+			// 返回 error_during_execution；若仍要求输出证据，该帧被静默丢弃、轮次
+			// 卡在 executing 直到 watchdog 强杀。错误帧无条件认领当前执行轮以正确
+			// 收尾（成本/回复语义仍随捕获轮次，不因后续推进而错挂）。
+			var resultTurn *chatTurnRuntime
+			if kind == chatStreamResult && (resultErr != "" || rt.resultEligible) &&
+				rt.executing != nil && !rt.executing.resultReceived {
+				resultTurn = rt.executing
+				resultTurn.resultReceived = true
+				rt.resultEligible = false
+			}
 			s.mu.Unlock()
-			if kind == chatStreamResult {
-				s.finishExecutingTurn(rt, sessionID, resultErr, nil, nil)
+			if resultTurn != nil {
+				s.finishExecutingTurn(rt, resultTurn, sessionID, resultErr, costUSD, nil, nil)
 				// result 收尾后立即推进队首（运行中插话的下一条开始执行）
 				_ = s.advanceSession(rt)
 			}
 		case chatStreamText:
+			// assistant 文本增量同属本轮输出证据（fake/旧版 CLI 无 init 时仍可认领）
+			s.mu.Lock()
+			rt.resultEligible = true
+			s.mu.Unlock()
 			s.handleTurnText(rt, text)
 			s.handleTurnThinking(rt, thinking)
 		case chatStreamApproval:
+			// 工具审批请求亦是本轮输出证据（纯工具轮次可无文本）
+			s.mu.Lock()
+			rt.resultEligible = true
+			s.mu.Unlock()
 			s.registerApproval(rt, approval)
 		}
 	}
@@ -1811,7 +1852,7 @@ func (s *ChatService) pumpSession(rt *chatSessionRuntime, stdout io.ReadCloser) 
 	scanErr := scanner.Err()
 	waitErr := rt.proc.Wait()
 	// 进程退出：执行中轮次（若有）按退出错误收尾
-	s.finishExecutingTurn(rt, "", "", waitErr, scanErr)
+	s.finishExecutingTurn(rt, nil, "", "", 0, waitErr, scanErr)
 }
 
 // usageContextTokens 换算上下文 token 总量：input + cache_read + cache_creation
@@ -1976,22 +2017,30 @@ func (s *ChatService) registerApproval(rt *chatSessionRuntime, cr *chatControlRe
 	})
 }
 
-// finishExecutingTurn 收尾当前执行轮：构造 done 结果（错误优先级 canceled >
+// finishExecutingTurn 收尾指定轮次：构造 done 结果（错误优先级 canceled >
 // timedOut > claudeErr > 进程/流错误）、落盘 assistant 回复与 claude session id、
-// 发 done 事件并从在途表摘除。执行轮为 nil 或已由其他 finalizer 认领
-// （turn.finished）时幂等返回——result 收尾与 stdin 写失败收尾（finishAbnormalTurn）
-// 为并发双 finalizer，先持锁认领者收尾。
+// 发 done 事件并从在途表摘除。turn 由 pump 在收到 result 的临界区内捕获后显式
+// 传入（进程退出路径传 nil = 收尾当前执行轮）；即使捕获后 rt.executing 已被
+// 推进到下一轮，本轮 done 与成本仍归属传入的轮次，杜绝跨轮错挂。
+// 轮次已由其他 finalizer 认领（turn.finished）时幂等返回——result 收尾与 stdin
+// 写失败收尾（finishAbnormalTurn）为并发双 finalizer，先持锁认领者收尾。
 // 落盘时序契约：先落盘后 emit done——前端收到 done 时 GetChatSession 已可读完整消息。
-func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, claudeErr string, waitErr, scanErr error) {
+// costUSD 由 pump 从本轮 result 行解析后显式传入（父轮/进程退出路径传 0），
+// 不挂在 chatTurnRuntime 上供后续 result 行读取。
+func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, turn *chatTurnRuntime, sessionID, claudeErr string, costUSD float64, waitErr, scanErr error) {
 	s.mu.Lock()
-	turn := rt.executing
+	if turn == nil {
+		turn = rt.executing // 进程退出路径：无 result 行，收尾当前执行轮
+	}
 	if turn == nil || turn.finished {
 		// 已收尾（nil = 本路径幂等重入；finished = stdin 写失败路径先行认领）
 		s.mu.Unlock()
 		return
 	}
 	turn.finished = true
-	rt.executing = nil
+	if rt.executing == turn {
+		rt.executing = nil
+	}
 	rt.lastActive = time.Now()
 	if sessionID != "" {
 		turn.claudeSessionID = sessionID
@@ -2014,6 +2063,11 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 		ClaudeSessionID: claudeSessionID,
 		Reply:           reply,
 		ContextTokens:   contextTokens,
+	}
+	// 成本只展示在子任务卡片：仅子会话轮次（事件归属会话与父会话不同）回填，
+	// 父轮保持 0；公告事件与 M4 聚合均无该字段/数值。
+	if eventSessionID != eventChatSessionID {
+		result.CostUSD = costUSD
 	}
 	switch {
 	case canceled:
@@ -2060,6 +2114,10 @@ func (s *ChatService) finishExecutingTurn(rt *chatSessionRuntime, sessionID, cla
 	s.settleApprovals(chatSessionID, turnID, "该轮对话已结束，审批请求已失效")
 
 	// 子会话终态回填幂等表（done/failed/cancelled），与真实轮次联动。
+	// 成本仅记入委派结果供子卡片展示，不写会话元数据、不进 M4 聚合。
+	if eventSessionID != eventChatSessionID {
+		s.recordDelegationCostUSD(turnID, costUSD)
+	}
 	s.finishDelegationForTurn(rt, turnID, reply, canceled, result.Error)
 
 	s.emitChatTaskEvent("chat-task:done", result, eventChatSessionID, eventSessionID)

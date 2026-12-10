@@ -733,6 +733,40 @@ describe('aiChat store', () => {
     expect(store.requestEventSeqs['req-delegate']).toBeUndefined()
   })
 
+  it('子轮次成本只进子卡片消息，父会话消息不带成本字段', async () => {
+    const store = await setupWithDirectory()
+    await store.selectChatSession('chatsession-new')
+    store.onChatTaskQueued({
+      taskId: 'child-cost-task', chatSessionId: 'chatsession-new', sessionId: 'child-cost',
+      requestId: 'req-cost', workState: 'waiting', eventSeq: 1
+    })
+
+    await store.handleChatTaskDone({
+      taskId: 'child-cost-task', chatSessionId: 'chatsession-new', sessionId: 'child-cost',
+      requestId: 'req-cost', reply: '子回复', costUsd: 0.75
+    })
+
+    const child = store.chatMessages.find(m => m.sessionId === 'child-cost')
+    expect(child).toBeTruthy()
+    expect(child.costUsd).toBe(0.75)
+    // 父轮次 done 也注入 0.75（先在途登记，否则 handleChatTaskDone 早退无法取证）：
+    // 守卫必须按 sessionId 拒绝回填，父消息零成本字段。
+    store.onChatTaskQueued({
+      taskId: 'parent-cost-task', chatSessionId: 'chatsession-new', sessionId: 'chatsession-new',
+      requestId: 'req-parent', workState: 'running', eventSeq: 1
+    })
+    // 父轮 done 必须真实走到定型分支（accepted=true）：若任务未登记导致早退，
+    // 任何「父消息无成本」断言都恒真，属于空跑。放宽 sessionId 守卫后本断言
+    // 仍为真，但下方两条会立即变红（父轮被错误追加一条带 0.75 的消息）。
+    const accepted = await store.handleChatTaskDone({
+      taskId: 'parent-cost-task', chatSessionId: 'chatsession-new', sessionId: 'chatsession-new',
+      reply: '父回复', costUsd: 0.75
+    })
+    expect(accepted).toBe(true)
+    expect(store.chatMessages.some(m => m.taskId === 'parent-cost-task')).toBe(false)
+    expect(store.chatMessages.some(m => m.costUsd === 0.75)).toBe(false)
+  })
+
   it('unknown 占位不算在途：新提交轮次置 running 而非 queued', async () => {
     const store = await setupWithDirectory()
     await store.runChat('hi')

@@ -1,0 +1,5 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对成本不变量与 token 隔离契约"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对新增字段的 wailsjs 三处同步与基础类型约束"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "核对 M4 口径未被改动、子成本未入聚合"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对覆盖率门禁不降级"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.6 阶段 5 验收依据"}

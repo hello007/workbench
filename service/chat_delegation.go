@@ -93,7 +93,10 @@ type ChatDelegateResult struct {
 	WorkState      string `json:"workState,omitempty"`
 	ResultRef      string `json:"resultRef,omitempty"`
 	Reply          string `json:"reply,omitempty"`
-	Error          string `json:"error,omitempty"`
+	// CostUSD 为子轮次 result 行的 total_cost_usd（P1 阶段 5），仅展示字段，
+	// 供子任务卡片显示；父会话成本与 M4 聚合均不包含该值。
+	CostUSD float64 `json:"costUsd,omitempty"`
+	Error   string  `json:"error,omitempty"`
 }
 
 // ===== 内存幂等表 =====
@@ -120,6 +123,7 @@ type chatDelegationRecord struct {
 	status         string
 	resultRef      string // done 后的结果引用（幂等重试用）
 	reply          string
+	costUSD        float64 // 子 result 行的展示成本（只入委派结果，不落盘、不聚合）
 	errMsg         string
 	createdAt      time.Time
 }
@@ -538,7 +542,25 @@ func delegationResult(rec *chatDelegationRecord) ChatDelegateResult {
 		Status:         rec.status,
 		ResultRef:      rec.resultRef,
 		Reply:          rec.reply,
+		CostUSD:        rec.costUSD,
 		Error:          rec.errMsg,
+	}
+}
+
+// recordDelegationCostUSD 把子轮次 result 行的展示成本写入对应幂等记录。
+// 仅内存态，不落盘、不改状态、不进入任何会话/M4 聚合；成本为 0（无 result
+// 行或非成功轮）时不写，避免覆盖已记录值。
+func (s *ChatService) recordDelegationCostUSD(turnID string, costUSD float64) {
+	if costUSD <= 0 || turnID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rec := range s.delegations {
+		if rec.taskID == turnID {
+			rec.costUSD = costUSD
+			return
+		}
 	}
 }
 

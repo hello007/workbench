@@ -564,7 +564,9 @@ export const useAiChatStore = defineStore('aiChat', () => {
         {
           role: 'assistant', content: result.reply, timestamp: Date.now(),
           taskId: result.taskId, sessionId: result.sessionId,
-          requestId: result.requestId || ''
+          requestId: result.requestId || '',
+          // 子成本只随子轮次 done 进入子卡片；父会话消息与汇总均不带该字段
+          costUsd: Number(result.costUsd) || 0
         }
       ]
     }

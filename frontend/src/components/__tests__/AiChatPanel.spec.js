@@ -923,6 +923,34 @@ describe('AiChatPanel.vue', () => {
       expect(texts[1]).toContain('B1')
     })
 
+    it('子任务成本只在子会话卡片显示，父消息不呈现', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      wrapper.vm.$.setupState.inputText = '委派子任务'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+
+      // 子轮次 done：事件投影父会话、实际归属子会话，成本随结果返回
+      await eventHandlers['chat-task:done']({
+        taskId: 'chattask-1', chatSessionId: 'chatsession-new',
+        sessionId: 'child-cost-1', requestId: 'req-cost',
+        reply: '子回复', costUsd: 0.75
+      })
+      await flushPromises()
+
+      const costs = wrapper.findAll('.chat-subagent-cost')
+      expect(costs).toHaveLength(1)
+      expect(costs[0].text()).toContain('$0.75')
+      expect(costs[0].attributes('data-cost-usd')).toBe('0.75')
+      expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-cost-1')
+      // 父会话消息来自历史加载，不带成本标签也不显示该数值
+      const parentRows = wrapper.findAll('.chat-msg-row').filter(row => !row.find('.chat-subagent-tag').exists())
+      expect(parentRows.length).toBeGreaterThan(0)
+      expect(parentRows.some(row => row.text().includes('$0.75'))).toBe(false)
+    })
+
     it('markdown 链接点击被拦截：外链经 BrowserOpenURL 打开且不触发 webview 导航', async () => {
       GetChatSession.mockResolvedValueOnce({
         id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',
