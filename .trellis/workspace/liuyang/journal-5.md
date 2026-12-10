@@ -1740,3 +1740,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 280: ACP P1 阶段4 问题与审批
+
+**Date**: 2026-12-10
+**Task**: ACP P1 阶段4 问题与审批
+**Branch**: `master`
+
+### Summary
+
+实现子问题回填父会话（来源标签与 data-source-session-id 锚）、按 childSessionId+requestId 路由的子会话应答（禁走 runChat，已答 key 扩为 child:task:request）、审批来源字段与父不可代答校验、settleApprovals 子会话闭环；新增后端/前端单测，treat checkpoint；go build/vet/test、npm test/build 全通过，service 覆盖率 82.2%，trellis-check 复核通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `10b12670` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
