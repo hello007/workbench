@@ -1806,3 +1806,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 282: ACP P1 阶段 6：委派入口与子会话分桶渲染
+
+**Date**: 2026-12-10
+**Task**: ACP P1 阶段 6：委派入口与子会话分桶渲染
+**Branch**: `master`
+
+### Summary
+
+阶段 6 前端落地：输入底栏 data-action="delegate-task" 委派入口与 /delegate 斜杠补全（意图前缀只插入不发送、带 token 边界）；复用 subagentSessions/displayMessages 按 sessionId 分桶，保留 requestId+eventSeq 二维判别、在途白名单恢复、问题/审批来源与子成本只展示；补齐单测与 E2E（fixtures.js 单一入口、mock 单一数据源、语义锚、禁固定等待与下标断言），修正 1 项假绿用例与 3 处存量断言；沉淀 ai-chat-service.md 契约；全量前端测试/构建/覆盖率与 E2E 通过；已提交 4bd7b726 并归档任务，未进入阶段 7–8 或 P2，未 push。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4bd7b726` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
