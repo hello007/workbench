@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-5.md`
-- **Total Sessions**: 280
+- **Total Sessions**: 281
 - **Last Active**: 2026-12-10
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-5.md` | ~1775 | Active |
+| `journal-5.md` | ~1808 | Active |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
 | `journal-2.md` | ~1959 | Archived |
@@ -33,6 +33,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 281 | 2026-12-10 | ACP P1 阶段5 成本隔离与 result 归属 | `3c1f09cc` | `master` |
 | 280 | 2026-12-10 | ACP P1 阶段4 问题与审批 | `10b12670` | `master` |
 | 279 | 2026-12-09 | ACP P1 阶段3 事件与判别 | `13f0f534` | `master` |
 | 278 | 2026-12-09 | ACP P1 阶段 1-2：委派工具面与独立子会话运行 | `4b2cf8d3` | `master` |

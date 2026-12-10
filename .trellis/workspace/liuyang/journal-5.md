@@ -1773,3 +1773,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 281: ACP P1 阶段5 成本隔离与 result 归属
+
+**Date**: 2026-12-10
+**Task**: ACP P1 阶段5 成本隔离与 result 归属
+**Branch**: `master`
+
+### Summary
+
+实现子 result total_cost_usd=0.75 仅子卡片展示、子 token 独立 transcript、父 ContextTokens/父成本/M4 零累加；result 成本显式随捕获轮次收尾，错误帧无条件认领防卡死，协议不可判定窗口以注释固化；经四轮子代理审核与多轮变异验证，补可证伪单测，同步 spec/关键规则/README，全套构建测试覆盖率门禁通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3c1f09cc` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
