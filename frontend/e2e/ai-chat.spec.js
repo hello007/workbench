@@ -90,6 +90,72 @@ async function openAiChatPage(page) {
   await expect(page.locator('.ai-chat-panel')).toBeVisible()
 }
 
+// ===== ACP P1 阶段 6 共用 fixture：委派事件流（子公告 + 子 output/done）=====
+// 载荷形状对齐 model.ChatTaskState / ChatTaskRunResult（requestId / eventSeq /
+// workState / stopReason / sessionId），事件经 fixtures 的 emitWailsEvent 路由。
+const DELEGATE_CHILD_ID = 'child-e2e-1'
+const DELEGATE_PARENT_ID = 'chatsession-e2e-1'
+const DELEGATE_CHILD_TASK = 'chattask-child-e2e-1'
+const DELEGATE_REQUEST_ID = 'req-e2e-1'
+const DELEGATE_SESSION = { ...EMPTY_SESSION, title: '委派任务' }
+const DELEGATE_CHILD_QUESTION =
+  '子任务需要确认部署方式：\n\n```chat-question\n' +
+  JSON.stringify({
+    questions: [{ question: '子任务部署环境？', options: [{ label: '物理机' }, { label: '容器化' }] }]
+  }, null, 2) + '\n```'
+
+/** 父轮定型 → 子公告（preEvents）→ 子 output → 子 done 的委派事件流 */
+const runChatWithChild = (childReply, costUsd = 0) => ({
+  __value__: 'chattask-e2e-1',
+  __preEvents__: [
+    { event: 'chat-task:queued', payload: { taskId: 'chattask-e2e-1', workState: 'waiting', eventSeq: 0 } },
+    {
+      event: 'chat-task:started',
+      payload: { taskId: 'chattask-e2e-1', chatSessionId: DELEGATE_PARENT_ID, sessionId: DELEGATE_PARENT_ID, workState: 'running', eventSeq: 1 }
+    },
+    {
+      event: 'chat-task:subagent',
+      payload: {
+        taskId: '', chatSessionId: DELEGATE_PARENT_ID, sessionId: DELEGATE_CHILD_ID,
+        childSessionId: DELEGATE_CHILD_ID, parentSessionId: DELEGATE_PARENT_ID,
+        workState: 'running', requestId: DELEGATE_REQUEST_ID
+      }
+    }
+  ],
+  __events__: [
+    {
+      event: 'chat-task:done', delayMs: 40,
+      payload: {
+        taskId: 'chattask-e2e-1', chatSessionId: DELEGATE_PARENT_ID, sessionId: DELEGATE_PARENT_ID,
+        workState: 'idle', stopReason: 'end_turn', eventSeq: 2,
+        reply: '父轮完成', claudeSessionId: 'claude-e2e-1', exitCode: 0, error: '', canceled: false
+      }
+    },
+    {
+      event: 'chat-task:output', delayMs: 120,
+      payload: {
+        taskId: DELEGATE_CHILD_TASK, chatSessionId: DELEGATE_PARENT_ID, sessionId: DELEGATE_CHILD_ID,
+        requestId: DELEGATE_REQUEST_ID, workState: 'running', eventSeq: 1, text: childReply
+      }
+    },
+    {
+      event: 'chat-task:done', delayMs: 2000,
+      payload: {
+        taskId: DELEGATE_CHILD_TASK, chatSessionId: DELEGATE_PARENT_ID, sessionId: DELEGATE_CHILD_ID,
+        requestId: DELEGATE_REQUEST_ID, workState: 'idle', stopReason: 'end_turn', eventSeq: 2,
+        reply: childReply, costUsd, exitCode: 0, error: '', canceled: false
+      }
+    }
+  ]
+})
+
+/** 委派用例公共前置：打开 AI 对话面板并选中示例目录 */
+async function openDelegateChat(page) {
+  await openAiChatPage(page)
+  await page.locator('.chat-dir-item', { hasText: '示例项目' }).click()
+  await expect(page.locator('.session-btn-label')).toHaveText('委派任务')
+}
+
 test.describe('AI 对话工作台', () => {
   test.describe('对话闭环', () => {
     test.use({
@@ -213,12 +279,11 @@ test.describe('AI 对话工作台', () => {
         ListChatDirectories: [CHAT_DIR],
         ListChatSessions: [EMPTY_SESSION],
         GetChatSession: EMPTY_SESSION,
-        RunChat: 'chattask-approval-1',
-        RespondChatApproval: null
+        RunChat: 'chattask-approval-1'
       }
     })
 
-    test('审批请求弹窗：允许应答 RespondChatApproval(requestId, true)', async ({ page }) => {
+    test('审批请求弹窗：允许应答 RespondChatApprovalForSession(requestId, 来源会话, true)', async ({ page }) => {
       await openAiChatPage(page)
       await page.locator('.chat-dir-item', { hasText: '示例项目' }).click()
       await expect(page.locator('.session-btn-label')).toHaveText('新会话')
@@ -246,11 +311,11 @@ test.describe('AI 对话工作台', () => {
       // 允许：按 requestId 应答
       await box.getByRole('button', { name: '允许' }).click()
       await expect
-        .poll(() => getWailsCalls(page, 'RespondChatApproval'))
-        .toEqual([{ method: 'RespondChatApproval', args: ['approval-req-1', true] }])
+        .poll(() => getWailsCalls(page, 'RespondChatApprovalForSession'))
+        .toEqual([{ method: 'RespondChatApprovalForSession', args: ['approval-req-1', 'chatsession-e2e-1', true] }])
     })
 
-    test('审批请求弹窗：拒绝应答 RespondChatApproval(requestId, false)', async ({ page }) => {
+    test('审批请求弹窗：拒绝应答 RespondChatApprovalForSession(requestId, 来源会话, false)', async ({ page }) => {
       await openAiChatPage(page)
       await page.locator('.chat-dir-item', { hasText: '示例项目' }).click()
 
@@ -271,8 +336,8 @@ test.describe('AI 对话工作台', () => {
       // 拒绝：行为 deny + 拒绝原因回传模型
       await box.getByRole('button', { name: '拒绝' }).click()
       await expect
-        .poll(() => getWailsCalls(page, 'RespondChatApproval'))
-        .toEqual([{ method: 'RespondChatApproval', args: ['approval-req-2', false] }])
+        .poll(() => getWailsCalls(page, 'RespondChatApprovalForSession'))
+        .toEqual([{ method: 'RespondChatApprovalForSession', args: ['approval-req-2', 'chatsession-e2e-1', false] }])
     })
 
     test('审批请求失效（轮结束自动拒绝）：cancelled 撤队列不再重复弹窗', async ({ page }) => {
@@ -301,7 +366,7 @@ test.describe('AI 对话工作台', () => {
       })
       await expect(page.locator('.el-message-box')).toBeVisible()
       await expect
-        .poll(() => getWailsCalls(page, 'RespondChatApproval').then((c) => c.length))
+        .poll(() => getWailsCalls(page, 'RespondChatApprovalForSession').then((c) => c.length))
         .toBe(0)
     })
   })
@@ -436,19 +501,20 @@ test.describe('AI 对话工作台', () => {
       await expect(card).toBeVisible()
       const items = card.locator('.chat-question-item')
       await expect(items).toHaveCount(2)
-      await expect(items.nth(0).locator('.chat-question-title')).toHaveText('部署环境选哪种？')
-      await expect(items.nth(1).locator('.chat-question-title')).toHaveText('是否启用灰度发布？')
-      await expect(items.nth(0).locator('.chat-question-option')).toHaveCount(2)
+      // 按题目文本语义锚定条目，避免列表下标漂移造成假绿
+      const q1 = items.filter({ hasText: '部署环境选哪种？' })
+      const q2 = items.filter({ hasText: '是否启用灰度发布？' })
+      await expect(q1.locator('.chat-question-title')).toHaveText('部署环境选哪种？')
+      await expect(q2.locator('.chat-question-title')).toHaveText('是否启用灰度发布？')
+      await expect(q1.locator('.chat-question-option')).toHaveCount(2)
       const submit = card.locator('.chat-question-submit')
       await expect(submit).toBeDisabled()
       await expect(submit).toHaveText('发送选择')
       await expect(
-        items.nth(0).locator('.chat-question-option', { hasText: '容器化' })
+        q1.locator('.chat-question-option', { hasText: '容器化' })
       ).toHaveAttribute('title', 'K8s 集群部署')
 
       // 点选选项：selected 态 + 单选 radio 语义（同题重选清除前选）
-      const q1 = items.nth(0)
-      const q2 = items.nth(1)
       await q1.locator('.chat-question-option', { hasText: '物理机' }).click()
       await expect(q1.locator('.chat-question-option', { hasText: '物理机' })).toHaveClass(/selected/)
       await q1.locator('.chat-question-option', { hasText: '容器化' }).click()
@@ -477,6 +543,147 @@ test.describe('AI 对话工作台', () => {
 
       // 卡片置灰（chat-question-answered：store 标记 + renderMsgMarkdown 兜底重渲染）
       await expect(page.locator('.chat-question')).toHaveClass(/chat-question-answered/)
+    })
+  })
+
+  test.describe('委派入口与子会话投影', () => {
+    test.use({
+      wailsOverrides: {
+        ListChatDirectories: [CHAT_DIR],
+        ListChatSessions: [DELEGATE_SESSION],
+        // 选中目录加载一次空会话，父/子 done 重载定型会话（序列耗尽 hold last）
+        GetChatSession: {
+          __sequence__: [
+            DELEGATE_SESSION,
+            { ...DELEGATE_SESSION, messages: [{ role: 'user', content: '委派分析登录模块', timestamp: 1757400001000, taskId: 'chattask-e2e-1' }] }
+          ]
+        },
+        RunChat: runChatWithChild('子任务分析完成', 0.75)
+      }
+    })
+
+    test('底栏委派入口只写输入框，重复点击不叠加，发送仅一次 RunChat', async ({ page }) => {
+      await openDelegateChat(page)
+
+      const button = page.locator('[data-action="delegate-task"]')
+      await expect(button).toBeVisible()
+      await button.click()
+      await expect(page.getByPlaceholder('输入需求')).toHaveValue('/delegate ')
+      await button.click()
+      await expect(page.getByPlaceholder('输入需求')).toHaveValue('/delegate ')
+      expect(await getWailsCalls(page, 'RunChat')).toEqual([])
+
+      await page.getByPlaceholder('输入需求').fill('/delegate 分析登录模块')
+      await page.locator('.chat-send-btn').click()
+      await expect
+        .poll(() => getWailsCalls(page, 'RunChat'))
+        .toEqual([{ method: 'RunChat', args: [DELEGATE_PARENT_ID, '/delegate 分析登录模块', 'default', ''] }])
+    })
+
+    test('斜杠补全 /delegate 与底栏入口共用路径，不重复触发对话', async ({ page }) => {
+      await openDelegateChat(page)
+
+      await page.getByPlaceholder('输入需求').fill('/dele')
+      await expect(page.locator('.skill-popup-cmd', { hasText: '/delegate' })).toBeVisible()
+      await page.getByPlaceholder('输入需求').press('Enter')
+      await expect(page.getByPlaceholder('输入需求')).toHaveValue('/delegate ')
+      expect(await getWailsCalls(page, 'RunChat')).toEqual([])
+
+      await page.locator('.chat-send-btn').click()
+      await expect
+        .poll(() => getWailsCalls(page, 'RunChat'))
+        .toEqual([{ method: 'RunChat', args: [DELEGATE_PARENT_ID, '/delegate', 'default', ''] }])
+    })
+
+    test('子会话按 sessionId 分桶并带来源锚，成本只出现在子卡片', async ({ page }) => {
+      await openDelegateChat(page)
+      await page.getByPlaceholder('输入需求').fill('委派分析登录模块')
+      await page.locator('.chat-send-btn').click()
+
+      // 来源锚：组标签与来源标签均带 child/parent 维度，语义定位不依赖列表下标。
+      // 合并为一次 poll 读取，避免 done 摘除流式任务时两次断言之间元素消失。
+      const groupLabel = page.locator('.chat-subagent-group-label[data-session-id="child-e2e-1"]')
+      await expect
+        .poll(() => groupLabel.evaluateAll((els) => els.map((el) => ({
+          session: el.dataset.sessionId, parent: el.dataset.parentSessionId
+        }))))
+        .toEqual([{ session: 'child-e2e-1', parent: 'chatsession-e2e-1' }])
+      await expect(page.locator('.chat-subagent-tag[data-session-id="child-e2e-1"]')).toBeVisible()
+      await expect(page.locator('.chat-msg-bubble.is-streaming', { hasText: '子任务分析完成' })).toBeVisible()
+
+      // 子成本只在子卡片展示，父会话消息不带该字段
+      const cost = page.locator('[data-cost-usd="0.75"]')
+      await expect(cost).toBeVisible()
+      const parentRows = page.locator('.chat-msg-row').filter({ hasNot: page.locator('.chat-subagent-tag') })
+      await expect(parentRows.filter({ hasText: '$0.75' })).toHaveCount(0)
+    })
+  })
+
+  test.describe('子会话问题卡片与审批来源', () => {
+    test.use({
+      wailsOverrides: {
+        ListChatDirectories: [CHAT_DIR],
+        ListChatSessions: [DELEGATE_SESSION],
+        GetChatSession: { __sequence__: [DELEGATE_SESSION, { ...DELEGATE_SESSION, messages: [] }] },
+        RunChat: runChatWithChild(DELEGATE_CHILD_QUESTION, 0),
+        RespondChatSubagentQuestion: null,
+        RespondChatApprovalForSession: null
+      }
+    })
+
+    test('子问题卡片带来源锚，点选后按子会话路由应答而非 runChat', async ({ page }) => {
+      await openDelegateChat(page)
+      await page.getByPlaceholder('输入需求').fill('委派确认部署')
+      await page.locator('.chat-send-btn').click()
+
+      const card = page.locator('.chat-question[data-source-session-id="child-e2e-1"]')
+      await expect(card).toBeVisible()
+      // 等待父/子轮次全部定型再交互：done 会重载会话并重绘消息区，
+      // 若在重载窗口内点选，选中态会被随后的 v-html 重渲染覆盖。
+      await expect(page.locator('.chat-msg-bubble.is-streaming')).toHaveCount(0)
+      await expect(page.locator('.chat-input-status')).toHaveCount(0)
+      const submit = card.locator('.chat-question-submit')
+      await expect(submit).toBeDisabled()
+      await card.locator('.chat-question-option', { hasText: '容器化' }).click()
+      await expect(submit).toBeEnabled()
+      await submit.click()
+
+      await expect
+        .poll(() => getWailsCalls(page, 'RespondChatSubagentQuestion'))
+        .toEqual([{
+          method: 'RespondChatSubagentQuestion',
+          args: [
+            DELEGATE_CHILD_ID, DELEGATE_REQUEST_ID, DELEGATE_CHILD_TASK,
+            '用户通过选项卡片回答：\n1. 子任务部署环境？：容器化'
+          ]
+        }])
+      // 只有初始发送一次 RunChat：答案走子会话应答，不写成父会话新消息
+      await expect.poll(async () => (await getWailsCalls(page, 'RunChat')).length).toBe(1)
+      await expect(card).toHaveClass(/chat-question-answered/)
+    })
+
+    test('子会话审批弹窗显示来源会话并按来源路由应答', async ({ page }) => {
+      await openDelegateChat(page)
+      await emitWailsEvent(page, 'chat-approval:request', {
+        requestId: 'req-approval-child',
+        chatSessionId: DELEGATE_PARENT_ID,
+        sourceSessionId: DELEGATE_CHILD_ID,
+        taskId: DELEGATE_CHILD_TASK,
+        toolName: 'Bash',
+        input: { command: 'git status' },
+        description: '查看工作区状态'
+      })
+
+      const box = page.locator('.el-message-box')
+      await expect(box).toContainText('来源子会话：child-e2e-1')
+      await expect(box).toContainText('子会话 child-e2e-1')
+      await box.getByRole('button', { name: '允许' }).click()
+      await expect
+        .poll(() => getWailsCalls(page, 'RespondChatApprovalForSession'))
+        .toEqual([{
+          method: 'RespondChatApprovalForSession',
+          args: ['req-approval-child', DELEGATE_CHILD_ID, true]
+        }])
     })
   })
 })

@@ -185,12 +185,12 @@
             >
               <div class="chat-msg-bubble" :class="{ 'is-streaming': msg.streaming }">
                 <!-- 子会话分组标题：同一来源会话的流式气泡连续成组，组首渲染一次 -->
-                <div v-if="msg.groupStart" class="chat-subagent-group-label">
+                <div v-if="msg.groupStart" class="chat-subagent-group-label" :data-session-id="msg.sessionId" :data-parent-session-id="aiChatStore.selectedChatSessionId">
                   子会话 {{ msg.sessionId }} · {{ msg.groupCount }} 条更新
                 </div>
                 <!-- 子会话投影：事件实际归属会话与父会话不同时标出来源 sessionId；
                      P0 仅运行时投影，不落盘、不提供子会话独立入口 -->
-                <div v-if="msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId" class="chat-subagent-tag">
+                <div v-if="msg.sessionId && msg.sessionId !== aiChatStore.selectedChatSessionId" class="chat-subagent-tag" :data-session-id="msg.sessionId" :data-parent-session-id="aiChatStore.selectedChatSessionId">
                   子会话 {{ msg.sessionId }}
                   <!-- 子成本只展示在子任务卡片：值来自子轮次 done 载荷，父消息无该字段 -->
                   <span v-if="msg.costUsd > 0" class="chat-subagent-cost" :data-cost-usd="msg.costUsd">
@@ -325,6 +325,17 @@
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
+                <el-button
+                  size="small"
+                  text
+                  bg
+                  class="delegate-btn"
+                  data-action="delegate-task"
+                  title="委派子会话任务（或在行首输入 /delegate）"
+                  @click="insertDelegateIntent"
+                >
+                  <el-icon><Memo /></el-icon>委派
+                </el-button>
                 <!-- 权限模式：分段式按钮组（四档同排平铺，当前档高亮），悬停各档
                      在该档位置出各自说明（tooltip 包在每个按钮上，非整组居中）；
                      bypassPermissions 选中仍警告提示；非默认档警示色强调（is-elevated） -->
@@ -504,6 +515,7 @@ import { handleError } from '../utils/error'
 import { shortenPath } from '../utils/pathFormat'
 import { renderChatMarkdown, CMD_RUN_BTN_TITLE, CMD_RUN_BTN_TITLE_NO_CWD } from '../utils/chatMarkdown'
 import { extractSlashToken, applyCompletion, filterSkills } from '../utils/skillComplete'
+import { DELEGATE_SLASH_COMMAND } from '../constants/claudeCommands'
 import { debug } from '../utils/debug'
 import { RespondChatApprovalForSession, OpenFileDialog, AddTempTodo } from '../../wailsjs/go/main/App'
 import { EventsOn, BrowserOpenURL } from '../../wailsjs/runtime/runtime'
@@ -1185,10 +1197,18 @@ const lastCaret = ref(0)
 
 // 当前活跃的斜杠 token（行首 / 且光标在 token 内）
 const skillToken = computed(() => extractSlashToken(inputText.value, lastCaret.value))
+// 委派入口与斜杠补全共用同一候选池：本地 /delegate 前置，已装同名 skill 优先。
+// 不写回 store 的 availableDiscoveredSkills（那是已装 skill + CLI 内置命令的真相源）。
+const allSlashCommands = computed(() => {
+  const skills = aiChatStore.availableDiscoveredSkills
+  if (skills.some(s => s.command === DELEGATE_SLASH_COMMAND.command)) return skills
+  return [DELEGATE_SLASH_COMMAND, ...skills]
+})
+
 // token 过滤后的候选列表（弹层关闭时为空数组，避免无谓遍历）
 const filteredSkillItems = computed(() => {
   if (!skillToken.value.active) return []
-  return filterSkills(aiChatStore.availableDiscoveredSkills, skillToken.value.query)
+  return filterSkills(allSlashCommands.value, skillToken.value.query)
 })
 // 弹层可见：token 活跃、非 Esc 驳回、有匹配项（无 skill / 无匹配不弹层）
 const skillPopupVisible = computed(() =>
@@ -1256,6 +1276,35 @@ const confirmSkillCompletion = (skill) => {
     ta?.setSelectionRange?.(caret, caret)
     ta?.focus?.()
   })
+}
+
+// 底栏「委派」入口：仅插入 /delegate 前缀并聚焦输入框，不直接发送——
+// 与斜杠补全共用「意图文本」路径，两条入口都不会额外触发 runChat/事件投递，
+// 且避免按钮点击与补全确认同时操作时重复发起对话。
+const insertDelegateIntent = async () => {
+  const command = DELEGATE_SLASH_COMMAND.command
+  const text = inputText.value.trimStart()
+  // 边界判断：仅精确命令名或「命令名 + 空格」视为已插入；/delegation 等
+  // 同前缀异名命令不得被误判为委派前缀。
+  const hasCommand = text === command || text.startsWith(`${command} `)
+  if (!hasCommand) {
+    // 行首若已敲入 /delegate 的半截 token（/dele、/delegat），替换整段而非拼接，
+    // 防产出 '/delegate /dele'；异名命令保留为正文并前置委派前缀。
+    const token = text.match(/^\/[A-Za-z][\w-]*/)?.[0] || ''
+    const rest = token && command.startsWith(token) && token !== command
+      ? text.slice(token.length).replace(/^\s+/, '')
+      : text
+    inputText.value = rest ? `${command} ${rest}` : `${command} `
+  } else if (text === command) {
+    // 恰好只有命令名时补齐尾随空格，避免后续输入粘成 /delegate分析
+    inputText.value = `${command} `
+  }
+  lastCaret.value = inputText.value.length
+  skillEscDismissed.value = ''
+  await nextTick()
+  const ta = inputRef.value?.textarea ?? inputRef.value?.input
+  ta?.focus?.()
+  ta?.setSelectionRange?.(lastCaret.value, lastCaret.value)
 }
 
 // ↑↓：弹层打开时移动高亮（拦默认防 textarea 光标移动）；关闭时零副作用
@@ -2453,6 +2502,9 @@ watch(() => uiStore.activePanel, (panel) => {
 .tpl-btn {
   flex-shrink: 0;
 }
+.delegate-btn {
+  flex-shrink: 0;
+}
 .chat-input {
   min-width: 0;
 }
@@ -2470,6 +2522,7 @@ watch(() => uiStore.activePanel, (panel) => {
   background: transparent;
 }
 /* 盒内底栏：模板 + 权限分段组靠左，停止/发送靠右 */
+/* 盒内底栏：委派 + 模板 + 权限分段组靠左，停止/发送靠右 */
 .chat-input-box-footer {
   display: flex;
   align-items: center;

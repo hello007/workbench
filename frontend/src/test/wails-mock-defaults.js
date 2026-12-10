@@ -1006,19 +1006,23 @@ export const WAILS_MOCK_E2E_EXTRA_RETURN_VALUES = {
   RunChat: {
     __value__: 'chattask-e2e-1',
     __preEvents__: [
-      { event: 'chat-task:queued', payload: { taskId: 'chattask-e2e-1' } },
-      { event: 'chat-task:started', payload: { taskId: 'chattask-e2e-1', chatSessionId: 'chatsession-e2e-1' } }
+      { event: 'chat-task:queued', payload: { taskId: 'chattask-e2e-1', workState: 'waiting', eventSeq: 0 } },
+      { event: 'chat-task:started', payload: { taskId: 'chattask-e2e-1', chatSessionId: 'chatsession-e2e-1', sessionId: 'chatsession-e2e-1', workState: 'running', eventSeq: 1 } }
     ],
     __events__: [
       {
         event: 'chat-task:output',
-        payload: { taskId: 'chattask-e2e-1', chatSessionId: 'chatsession-e2e-1', text: '这是 AI 的回复：**加粗要点**。\n' }
+        payload: { taskId: 'chattask-e2e-1', chatSessionId: 'chatsession-e2e-1', sessionId: 'chatsession-e2e-1', workState: 'running', eventSeq: 2, text: '这是 AI 的回复：**加粗要点**。\n' }
       },
       {
         event: 'chat-task:done',
         payload: {
           taskId: 'chattask-e2e-1',
           chatSessionId: 'chatsession-e2e-1',
+          sessionId: 'chatsession-e2e-1',
+          workState: 'idle',
+          stopReason: 'end_turn',
+          eventSeq: 3,
           claudeSessionId: 'claude-e2e-1',
           reply: '这是 AI 的回复：**加粗要点**。\n',
           exitCode: 0,

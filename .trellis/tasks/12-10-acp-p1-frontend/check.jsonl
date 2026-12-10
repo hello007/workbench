@@ -1,0 +1,7 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对 §11 子会话投影/二维判别/成本展示与问题审批来源契约"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核对 E2E fixtures 引入、mock 单一数据源、语义锚与禁下标/固定等待"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对 wailsjs 三处同步与基础类型约束（如本阶段触发）"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对前端 70% 门禁未降级"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "核对输入底栏 flex 约束链与语义锚纪律"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.7 阶段 6 验收依据"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 6 与第 7 节硬边界验收依据"}

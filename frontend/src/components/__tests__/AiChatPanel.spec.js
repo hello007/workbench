@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox, ElRadioGroup, ElRadioButton } from 'element-pl
 import AiChatPanel from '../AiChatPanel.vue'
 import { useAiChatStore, useUiStore } from '../../store'
 import { CMD_RUN_BTN_TITLE_NO_CWD } from '../../utils/chatMarkdown'
-import { CLAUDE_BUILTIN_COMMANDS } from '../../constants/claudeCommands'
+import { CLAUDE_BUILTIN_COMMANDS, DELEGATE_SLASH_COMMAND } from '../../constants/claudeCommands'
 import {
   ListChatDirectories,
   AddChatDirectory,
@@ -853,6 +853,8 @@ describe('AiChatPanel.vue', () => {
       })
       await flushPromises()
       expect(wrapper.find('.chat-subagent-tag').text()).toContain('child-session-1')
+      expect(wrapper.find('.chat-subagent-tag').attributes('data-session-id')).toBe('child-session-1')
+      expect(wrapper.find('.chat-subagent-tag').attributes('data-parent-session-id')).toBe('chatsession-new')
       expect(wrapper.find('.chat-msg-bubble.is-streaming').text()).toContain('子会话回复')
 
       // 恢复查无 → unknown 不清态；同序号的补发帧被 eventSeq 守卫忽略
@@ -913,7 +915,10 @@ describe('AiChatPanel.vue', () => {
       const labels = wrapper.findAll('.chat-subagent-group-label')
       expect(labels.length).toBe(2)
       expect(labels[0].text()).toContain('child-A')
+      expect(labels[0].attributes('data-session-id')).toBe('child-A')
+      expect(labels[0].attributes('data-parent-session-id')).toBe('chatsession-new')
       expect(labels[1].text()).toContain('child-B')
+      expect(labels[1].attributes('data-session-id')).toBe('child-B')
       const texts = wrapper.findAll('.chat-msg-bubble.is-streaming').map(b => b.text())
       // 同一来源的两条更新落在同一气泡（按 taskId 对号），不同来源的气泡按分组顺序排列
       expect(texts).toHaveLength(2)
@@ -1752,15 +1757,18 @@ describe('AiChatPanel.vue skill 斜杠补全弹层', () => {
 
     const popup = wrapper.find('.skill-popup')
     expect(popup.exists()).toBe(true)
-    // 已装 skill（cwd 过滤后）在前，claude 内置命令追加在后
+    // 本地委派命令前置 + 已装 skill（cwd 过滤后） + claude 内置命令追加在后
     const cmds = wrapper.findAll('.skill-popup-cmd').map(n => n.text())
     expect(cmds).toEqual([
+      DELEGATE_SLASH_COMMAND.command,
       '/drawio', '/release', '/ab-office:agree-slides', '/pplug:bound',
       ...CLAUDE_BUILTIN_COMMANDS.map(c => c.command)
     ])
-    // 首项命令与名称、来源标签渲染
-    expect(wrapper.find('.skill-popup-name').text()).toBe('drawio')
-    expect(wrapper.find('.skill-popup-source').text()).toBe('用户级')
+    // 首项本地委派命令与末条已装 skill 的名称、来源标签渲染
+    expect(wrapper.find('.skill-popup-name').text()).toBe('delegate')
+    expect(wrapper.find('.skill-popup-source').text()).toBe('内置')
+    expect(wrapper.findAll('.skill-popup-name')[1].text()).toBe('drawio')
+    expect(wrapper.findAll('.skill-popup-source')[1].text()).toBe('用户级')
     // 懒加载：首次触发拉取一次；清空再敲不重复调用（skillsLoaded 标记）
     expect(GetDiscoveredSkills).toHaveBeenCalledTimes(1)
     await typeText('')
@@ -1782,14 +1790,17 @@ describe('AiChatPanel.vue skill 斜杠补全弹层', () => {
     // release（project cwd=D:\p）与 pplug:bound（plugin cwd=D:\p）放行；
     // other（project cwd=C:\other）滤掉；user 与空 cwd 插件恒可用；内置命令恒可用
     expect(cmds()).toEqual([
+      DELEGATE_SLASH_COMMAND.command,
       '/drawio', '/release', '/ab-office:agree-slides', '/pplug:bound', ...builtinCmds
     ])
 
     await deselectSession()
     await typeText('/')
     await flushPromises()
-    // 无会话 cwd：project 与绑定目录 plugin 全部滤掉，内置命令不受影响
-    expect(cmds()).toEqual(['/drawio', '/ab-office:agree-slides', ...builtinCmds])
+    // 无会话 cwd：project 与绑定目录 plugin 全部滤掉，委派与内置命令不受影响
+    expect(cmds()).toEqual([
+      DELEGATE_SLASH_COMMAND.command, '/drawio', '/ab-office:agree-slides', ...builtinCmds
+    ])
   })
 
   it('继续输入过滤：/dr 只剩 drawio，/zzz 无匹配弹层消失', async () => {
@@ -1813,8 +1824,8 @@ describe('AiChatPanel.vue skill 斜杠补全弹层', () => {
     const ta = await typeText('/')
     await flushPromises()
     const items = () => wrapper.findAll('.skill-popup-list li')
-    // 4 条已装 skill + 全部内置命令
-    const total = 4 + CLAUDE_BUILTIN_COMMANDS.length
+    // 1 条本地委派命令 + 4 条已装 skill + 全部内置命令
+    const total = 1 + 4 + CLAUDE_BUILTIN_COMMANDS.length
     expect(items().length).toBe(total)
     expect(items()[0].classes()).toContain('is-active')
 
@@ -1927,7 +1938,7 @@ describe('AiChatPanel.vue skill 斜杠补全弹层', () => {
     // 内置命令恒可用，弹层不空
     expect(wrapper.find('.skill-popup').exists()).toBe(true)
     expect(wrapper.findAll('.skill-popup-cmd').map(n => n.text()))
-      .toEqual(CLAUDE_BUILTIN_COMMANDS.map(c => c.command))
+      .toEqual([DELEGATE_SLASH_COMMAND.command, ...CLAUDE_BUILTIN_COMMANDS.map(c => c.command)])
   })
 
   it('刷新按钮调 RefreshDiscoveredSkills 且列表更新', async () => {
@@ -1944,6 +1955,112 @@ describe('AiChatPanel.vue skill 斜杠补全弹层', () => {
     const cmds = wrapper.findAll('.skill-popup-cmd').map(n => n.text())
     expect(cmds).toContain('/drawio2')
     expect(cmds).not.toContain('/drawio')
+  })
+  it('委派意图斜杠补全：/dele 命中 /delegate，Enter 只补全不发送，随后的发送仅一次', async () => {
+    wrapper = createWrapper()
+    await flushPromises()
+    await selectFirstDirectory(wrapper)
+
+    const ta = await typeText('/dele')
+    await flushPromises()
+    expect(wrapper.findAll('.skill-popup-cmd').map(n => n.text())).toEqual(['/delegate'])
+
+    await ta.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(RunChat).not.toHaveBeenCalled()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate ')
+    expect(wrapper.find('.skill-popup').exists()).toBe(false)
+
+    await wrapper.find('.chat-send-btn').trigger('click')
+    await flushPromises()
+    expect(RunChat).toHaveBeenCalledTimes(1)
+    expect(RunChat.mock.calls[0][1]).toBe('/delegate')
+  })
+})
+
+// ===== 输入底栏委派入口（data-action 语义锚）=====
+// 入口与斜杠补全共用「插入意图文本」路径：点击只写输入框，不直接调用 runChat，
+// 从而与补全确认不会重复触发同一对话或重复投递事件。
+describe('AiChatPanel.vue 输入底栏委派入口', () => {
+  let wrapper
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(eventHandlers)) delete eventHandlers[k]
+    offClosures.length = 0
+  })
+
+  afterEach(() => {
+    if (wrapper) {
+      wrapper.unmount()
+      wrapper = null
+    }
+  })
+
+  const ready = async () => {
+    wrapper = createWrapper()
+    await flushPromises()
+    await selectFirstDirectory(wrapper)
+  }
+
+  it('点击仅插入委派前缀，不发送消息；重复点击不叠加', async () => {
+    await ready()
+    const btn = wrapper.find('[data-action="delegate-task"]')
+    expect(btn.exists()).toBe(true)
+
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate ')
+    expect(RunChat).not.toHaveBeenCalled()
+
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate ')
+    expect(RunChat).not.toHaveBeenCalled()
+  })
+
+  it('保留已输入的正文：先输入正文再点按钮，仅前置 /delegate，发送后一次 RunChat', async () => {
+    await ready()
+    await wrapper.find('textarea.chat-input').setValue('分析登录模块')
+    await wrapper.find('[data-action="delegate-task"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate 分析登录模块')
+
+    await wrapper.find('.chat-send-btn').trigger('click')
+    await flushPromises()
+    expect(RunChat).toHaveBeenCalledTimes(1)
+    expect(RunChat.mock.calls[0][1]).toBe('/delegate 分析登录模块')
+  })
+
+  it('半截委派 token 被补全而非拼接：/dele 与 /dele 正文均替换为 /delegate', async () => {
+    await ready()
+    const btn = wrapper.find('[data-action="delegate-task"]')
+
+    await wrapper.find('textarea.chat-input').setValue('/dele')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate ')
+
+    await wrapper.find('textarea.chat-input').setValue('/delegat 分析登录模块')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate 分析登录模块')
+    expect(RunChat).not.toHaveBeenCalled()
+  })
+
+  it('精确命令名补尾随空格；同前缀异名命令 /delegation 保留为正文并前置委派入口', async () => {
+    await ready()
+    const btn = wrapper.find('[data-action="delegate-task"]')
+
+    await wrapper.find('textarea.chat-input').setValue('/delegate')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate ')
+
+    await wrapper.find('textarea.chat-input').setValue('/delegation 任务')
+    await btn.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$.setupState.inputText).toBe('/delegate /delegation 任务')
   })
 })
 

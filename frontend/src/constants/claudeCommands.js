@@ -8,6 +8,21 @@
  * /statusline 等）在嵌入面板里无操作意义，不列；CLI 后续版本新增命令时在此追加。
  * 形状对齐 SkillDescriptor 消费面（command/name/description/source/cwd）。
  */
+/**
+ * WorkBench 本地委派斜杠命令（非 claude CLI 内置命令）。
+ *
+ * AI 对话输入底栏「委派」按钮与 `/` 补全共用此命令：插入 `/delegate ` 前缀表达
+ * 委派意图，任务正文由用户补齐后走常规发送链路（后端 delegate_task 工具面执行）。
+ * shape 对齐 SkillDescriptor 消费面，供补全弹层统一渲染。
+ */
+export const DELEGATE_SLASH_COMMAND = {
+  command: '/delegate',
+  name: 'delegate',
+  description: '委派子会话任务：输入任务正文，由独立子会话执行',
+  source: 'builtin',
+  cwd: ''
+}
+
 export const CLAUDE_BUILTIN_COMMANDS = [
   { command: '/help', name: 'help', description: '查看帮助与可用命令' },
   { command: '/clear', name: 'clear', description: '清空当前会话上下文，开始新话题' },

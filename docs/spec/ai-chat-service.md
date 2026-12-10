@@ -174,6 +174,8 @@ P0 子会话投影**不新增 App 方法**；上述方法签名与 wailsjs `App.
 - **补发帧判别（身份 + 序号二维键，P1 阶段 3 增量）**：`emitChatTaskEvent` 为每 taskId 分配单调递增 `eventSeq`，并注入 `requestId`（普通父轮次空串），`ChatTaskState` 回传两者，`GetChatTaskState`/`ListChatActiveTasks` 消费。前端按 `requestId` 分桶记 `lastEventSeq` 并保留 `task.lastEventSeq` 回退路径：首次出现该 requestId 或轮次身份变化 → 新轮次接受并置基准；同一 requestId 下 `seq <= last` 忽略（历史补发）、`seq > last` 应用并推进、`seq < last` 视为跨进程重放新纪元并重置基准；无 requestId 的旧形态事件回退到 `task.lastEventSeq` 同口径判别；缺 eventSeq 的帧回退「unknown 不推进非终态」兼容守卫，done 终态帧始终放行。`restoreChatTaskState` 按后端在途任务重建分桶基准并清理旧基准；委派子轮次首次带 requestId 的事件到达时按新轮次登记（父会话取 `chatSessionId`、真实归属取 `sessionId`）。**不依赖 WSHub seq，不改 `server/ws.go`**。
 - **成本不变量（P1 阶段 5 落地）**：祖先/父成本视为已含后代，父会话与 M4 `Stats.TotalCostUSD` 禁止二次累加子成本；子 result 行 `total_cost_usd`（`ChatTaskRunResult.CostUSD float64`，事件载荷、不入 `models.ts`）仅随委派结果返回、只在子任务卡片展示；上下文 used/size 不跨会话累加，父轮 `ContextTokens` 只取父 transcript 末条 usage，子 token 从子会话独立 transcript 读取。测试须注入 `total_cost_usd=0.75` 的子 result 行 + 带 usage 的子 transcript，断言父 token/父成本/M4 不变且子卡片显示 0.75；仅断言「载荷无成本字段」或脱钩实例的 M4 恒等比较属空跑假绿，禁止——M4 断言须与被测 `ChatService` 共用同一 `historySvc` 可观测实例（与生产 `aiFuncSvc.historySvc` 同 data 根）。
 - **result 行归属与成本绑定（P1 阶段 5 增量）**：`parseChatStreamLine` 单点解析 result 的 `total_cost_usd` 与错误帧；pump 在 `s.mu` 临界区内捕获本轮 `resultTurn` 并置 `resultReceived`，成本经 `finishExecutingTurn` 显式入参随捕获轮次 done 发出，禁经 `rt.executing` 间接传递（推进后错挂下一轮）。`resultEligible` 仅要求成功 result 前本轮有 init/文本/审批输出证据；`resultErr != ""` 的错误帧无条件认领，防无前置输出的错误 result 被静默丢弃导致轮次卡到 watchdog。**协议残余风险**：stream-json result 行无轮次标识、同会话各轮 `session_id` 相同，本轮已有输出后到达的上一轮迟到重复 result 与本轮真 result 不可区分；`resultEligible` 只覆盖「本轮尚无输出」可判定窗口，禁引入输出计数类推断伪装修复（会吞真 result），根治需 CLI 提供轮次标识。
+- **委派快捷入口（P1 阶段 6 落地）**：输入底栏 `data-action="delegate-task"` 按钮与 `/delegate` 斜杠补全共用单一意图前缀插入路径——只写 `/delegate ` 并聚焦输入框，**不调用 `RunChat`、不投递事件**；正文由用户补齐后走常规发送链路。前缀判定须带 token 边界（`text === '/delegate' || text.startsWith('/delegate ')`）：精确命令名补尾随空格，半截 token（`/dele`）整段替换而非拼接，同前缀异名（`/delegation`）保留为正文并前置委派前缀。真实委派由模型读到意图后调用 MCP `delegate_task` 工具面触发，CLI 是否识别该前缀未真机验证；如后续改为一键发送，须同步本条与 E2E 断言。
+- **子会话分桶锚点口径（P1 阶段 6 落地）**：`displayMessages` 的分桶只对 `currentSessionChatTasks` 中的在途流式消息生效（`tasks.length === 0` 时直接返回 base），组首与来源标签输出 `data-session-id` / `data-parent-session-id`；子轮次 done 回填进 `chatMessages` 的定型消息只带来源标签、按完成顺序平铺，不带 `groupStart`/`groupCount`。文档与断言不得把定型消息描述为持续分桶；如需扩展到历史链路须另立阶段，不在阶段 6 范围内。
 - **Wails 类型约束**：所有新字段为基础 `string`/`bool` 或导出 struct，**禁用具名 string 类型**（规避 wails generate 不生成 models.ts 别名的 MISSING_EXPORT 坑）；`models.ts` 随 struct 变更同步，`App.js`/`App.d.ts` 方法签名零变更。
 
 ### 4. Validation & Error Matrix
@@ -210,9 +212,9 @@ P0 子会话投影**不新增 App 方法**；上述方法签名与 wailsjs `App.
 |---|---|---|
 | 后端单测 | `service/chat_p0_test.go`、`service/chat_delegation_cost_test.go` | 已知 CLI 能力标注（`claude.subagents=false/cancel=true/resume=true`）/ 未知 CLI 全 false；workState 五态映射与 stopReason 仅 idle 有效；公告先行（含并发不插队）与成环/冲突拒绝、污染成环不死循环、删除传递清理；业务序号单调与状态基准；done 的 `end_turn`/`cancelled` 推导；成本不变量注入 `total_cost_usd=0.75` 子 result + 带 usage 子 transcript，断言父 token/父成本/M4 不变、子 done 成本 0.75，M4 用同一 `historySvc` 实例可证伪；result 成本随捕获轮次 done（不跨轮错挂）、无前置输出错误帧立即收尾、重复 result 在可判定窗口不认领 |
 | 前端单测 | `frontend/src/store/__tests__/aiChat.spec.js` | unknown 首次保留、二次摘除；unknown 不参与 sessionBusy；`eventSeq` 判别补发（`<=` 忽略 / `>` 应用 / 回退重置）；子会话公告填充 subagentSessions 且恢复时按在途白名单保留、历史丢弃；后端 `sessionId`/`eventSeq` 字段采纳 |
-| 组件单测 | `frontend/src/components/__tests__/AiChatPanel.spec.js` | 子会话来源标签与按 sessionId 分桶渲染；unknown 占位提示与重试入口；状态条 workState 真相源文案（含 `requires_action`） |
+| 组件单测 | `frontend/src/components/__tests__/AiChatPanel.spec.js` | 子会话来源标签与按 sessionId 分桶渲染；unknown 占位提示与重试入口；状态条 workState 真相源文案（含 `requires_action`）；阶段 6 入口点击只插前缀不发送与重复点击不叠加、斜杠补全、`/delegate` 前缀边界（精确名/半截 token/同前缀异名）、**保留正文用例须先 `setValue('正文')` 再点按钮**，断言输入框为 `/delegate 正文` 后才发送并校验 `RunChat` 参数——先点空输入框再 `setValue('/delegate 正文')` 会绕过保留分支构成假绿 |
 | 事件恢复 | 后端 + 前端组合 | 断线前 running/requires_action 重连后不当当前态（按序号判别而非一律忽略）；历史公告不重建在途归属；补发帧序号单调、状态机不回退 |
-| E2E（P1 补） | `frontend/e2e/ai-chat.spec.js` | P0 无真实委派来源，未新增 E2E；P1 接入真实委派后须补，用 `fixtures.js` + `data-panel-id` 语义锚，禁硬编码下标 |
+| E2E（P1 阶段 6 落地） | `frontend/e2e/ai-chat.spec.js` | 入口 `data-action="delegate-task"`、斜杠补全、在途子分组 `data-session-id`/`data-parent-session-id`、问题卡片 `data-source-session-id` 与审批来源文本、子卡片成本 `data-cost-usd`；从 `fixtures.js` 引入 `{ test, expect }`、mock 单一数据源 `wails-mock-defaults.js`，禁 `waitForTimeout`/`findAll(...)[n]`/`td.nth(n)`，定位不依赖列表下标；子分组断言依赖 mock 的 done 延迟窗口，极慢机器上有低概率窗口收紧 |
 
 ### 7. Wrong vs Correct
 
@@ -249,4 +251,4 @@ const sessionBusy = Object.values(chatTasks.value).some(
 
 ### Extensibility
 
-P1 接真实委派工具面时，复用 `announceSubagent`/`emitChatTaskEvent` 单点与 `workState`/`stopReason` 口径，新增 `delegate_task`/`task_status` 与稳定 requestId；父取消仅级联「正在等待的子会话」的语义届时落地（P0 只维护投影关系）。P2 多 provider 接入时，能力声明从静态标注升级为 ACP `initialize` 握手，前端降级路径不变。
+阶段 1–6 已接真实委派工具面：复用 `announceSubagent`/`emitChatTaskEvent` 单点、`workState`/`stopReason` 口径、稳定 requestId 与 `requestId`+`eventSeq` 二维判别；父取消仅级联「排队中或 `requires_action`」的直接子；输入底栏快捷入口与斜杠补全按意图前缀插入实现（见上文契约）。阶段 7 待做跨层同步（错误码三处、`subagents` 置 true 与 wailsjs 三处、applySink/RPCHiddenMethods 复核），阶段 8 做分层全量测试。P2 多 provider 接入时，能力声明从静态标注升级为 ACP `initialize` 握手，前端降级路径不变。
