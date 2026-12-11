@@ -1872,3 +1872,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 284: ACP P1 阶段8 测试与可证伪验证
+
+**Date**: 2026-12-11
+**Task**: ACP P1 阶段8 测试与可证伪验证
+**Branch**: `master`
+
+### Summary
+
+阶段8收尾：复核后端幂等/级联/成本、前端二维判别/恢复/路由、E2E语义锚共六类断言；补 E2E 委派事件恢复2用例（三态序号判别+在途白名单恢复）；全量 go test/npm test/npm run build/test:coverage 通过，前后端覆盖率门禁达标；README 越界改动已还原；spec §11 补阶段8完成状态。未进入 P2。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c8038b19` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
