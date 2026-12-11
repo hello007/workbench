@@ -23,12 +23,13 @@ var chatCliKnownNames = []string{
 	"opencode",
 }
 
-// chatCliCapabilitiesFor 按已知 CLI 名静态标注能力（ACP 风格能力协商的本地投影）。
-// 能力声明只表达「本仓已验证并已接入的语义」，不是 CLI 原生能力清单：P1 经
-// --mcp-config 本地 stdio MCP bridge 接入真实委派工具面，子会话公告与事件流已有
-// 生产来源，故 claude 的 Subagents 置 true；Cancel/Resume 已有真机链路验证。
-// 代理与其他 CLI 未验证委派回执，仍保守 false——前端按能力降级隐藏入口，不因字段缺失报错。
-// 新增已知名时在此补一行，未知名返回零值。
+// chatCliCapabilitiesFor 按已知 CLI 名静态标注能力（能力来源唯一单点）。
+// 能力声明只表达「本仓已验证并已接入的语义」，不是 CLI 原生能力清单，也不来自
+// ACP initialize 握手（当前无协议客户端，发现扫描保持纯只读 PATH/shim 解析）。
+// P1 经 --mcp-config 本地 stdio MCP bridge 接入真实委派工具面，子会话公告与事件流已有
+// 生产来源，故 claude 的 Subagents/Cancel/Resume 三项全 true；代理与其他 CLI 未验证，
+// 返回零值（三项全 false），前端字段缺省同样按全 false 降级。
+// 新增已知名时在此补一行，未知名返回零值；禁止在其他发现/消费点重复标注能力。
 func chatCliCapabilitiesFor(name string) model.ChatCliCapabilities {
 	switch name {
 	case "claude":

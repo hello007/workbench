@@ -195,13 +195,18 @@ type ChatSettings struct {
 type ChatCliInfo struct {
 	Name string `json:"name"` // 命令名（已知集合内命名）
 	Path string `json:"path"` // LookPath 解析出的完整路径
-	// Capabilities 为静态能力声明（按命令名标注，未知能力恒 false）。
-	// 字段全为基础 bool，前端按能力降级展示，字段缺省等价于全 false。
+	// Capabilities 为静态能力声明，唯一来源是 service.chatCliCapabilitiesFor（按命令名标注）。
+	// json:"capabilities,omitempty" 的 omitempty 对 struct 零值不生效：发现项恒带该对象，
+	// 未知能力为三项 false；旧数据/旧载荷缺该键或字段时，消费端按全 false 降级不报错。
+	// 语义是「本仓已接入」，不是 CLI 原生能力清单；真正的 ACP initialize 握手
+	// 延后/条件触发，当前不做协议客户端，发现扫描保持纯只读。
 	Capabilities ChatCliCapabilities `json:"capabilities,omitempty"`
 }
 
 // ChatCliCapabilities AI CLI 的静态能力清单（ACP 风格能力协商的本地投影）。
-// P0 只声明能力、不接入 ACP JSON-RPC 传输；未知 CLI / 未知能力恒 false。
+// 三个字段全为基础 bool，表达「本仓已接入的语义」而非 CLI 原生能力；未知 CLI 返回零值，
+// 字段缺省（整个 capabilities 缺失或单个键缺失）在消费端等价全 false。P2 仅收口字段契约，
+// 真正的 ACP initialize 握手延后/条件触发，前端降级路径不变。
 type ChatCliCapabilities struct {
 	// Subagents 表达「本仓已接入的子会话语义」，不是 CLI 原生 Task 能力：
 	// P0 为契约预埋（生产路径无真实来源），P1 经 --mcp-config 本地 MCP bridge

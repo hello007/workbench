@@ -31,6 +31,57 @@ func TestChatCliCapabilitiesFor_KnownAndUnknown(t *testing.T) {
 	}
 }
 
+// TestChatCliCapabilities_JSONContract 能力字段契约的可证伪校验：omitempty 对 struct
+// 零值不生效，未知 CLI 发现项恒带三项 false 的 capabilities 对象；旧数据缺字段反序列化后
+// 三项恒 false；已知 CLI 由静态单点显式标 true（无 ACP 握手结果覆盖静态值）。
+func TestChatCliCapabilities_JSONContract(t *testing.T) {
+	raw, err := json.Marshal(model.ChatCliInfo{Name: "unknown-cli", Path: "unknown-cli"})
+	if err != nil {
+		t.Fatalf("序列化未知 CLI 发现项失败: %v", err)
+	}
+	var unknown map[string]any
+	if err := json.Unmarshal(raw, &unknown); err != nil {
+		t.Fatalf("反序列化未知 CLI 发现项失败: %v", err)
+	}
+	unknownCaps, ok := unknown["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("发现项应带 capabilities 对象，got %s", raw)
+	}
+	for _, key := range []string{"subagents", "cancel", "resume"} {
+		if unknownCaps[key] != false {
+			t.Errorf("未知 CLI.%s 应为 false，got %v", key, unknownCaps[key])
+		}
+	}
+
+	var legacy model.ChatCliInfo
+	if err := json.Unmarshal([]byte(`{"name":"legacy-cli","path":"legacy"}`), &legacy); err != nil {
+		t.Fatalf("旧形态发现项反序列化失败: %v", err)
+	}
+	if legacy.Capabilities.Subagents || legacy.Capabilities.Cancel || legacy.Capabilities.Resume {
+		t.Errorf("字段缺省应等价全 false，got %+v", legacy.Capabilities)
+	}
+
+	raw, err = json.Marshal(model.ChatCliInfo{
+		Name: "claude", Path: "claude", Capabilities: chatCliCapabilitiesFor("claude"),
+	})
+	if err != nil {
+		t.Fatalf("序列化 claude 发现项失败: %v", err)
+	}
+	var claude map[string]any
+	if err := json.Unmarshal(raw, &claude); err != nil {
+		t.Fatalf("反序列化 claude 发现项失败: %v", err)
+	}
+	capsValue, ok := claude["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("claude 发现项应带 capabilities 对象，got %s", raw)
+	}
+	for _, key := range []string{"subagents", "cancel", "resume"} {
+		if capsValue[key] != true {
+			t.Errorf("claude.%s 应由静态单点显式标 true，got %v", key, capsValue[key])
+		}
+	}
+}
+
 // TestChatWorkStateForTurn_Mapping 五态映射：查无 unknown、排队 waiting、
 // 执行 running、有未决审批 requires_action（优先级最高）。
 func TestChatWorkStateForTurn_Mapping(t *testing.T) {

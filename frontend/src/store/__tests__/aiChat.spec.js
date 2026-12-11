@@ -838,8 +838,31 @@ describe('aiChat store', () => {
     // 旧候选对象缺 capabilities 不报错，前端可选链读取降级全 false
     DiscoverChatClis.mockResolvedValueOnce([{ name: 'claude', path: 'C:\\tools\\claude.cmd' }])
     await store.loadChatCliCandidates()
+    const legacy = store.chatCliCandidates[0]
+    expect(legacy.capabilities).toBeUndefined()
+    expect(legacy.capabilities?.subagents ?? false).toBe(false)
+    // 正向消费口径：只有显式 true 才算已接入能力，字段缺省不构成任何能力
+    const hasCapability = (candidate, key) => candidate?.capabilities?.[key] === true
+    expect(hasCapability(legacy, 'subagents')).toBe(false)
+    expect(hasCapability(legacy, 'cancel')).toBe(false)
+    expect(hasCapability(legacy, 'resume')).toBe(false)
+  })
+
+  it('未知 CLI 候选与空能力对象均按全 false 降级，不推断或补值', async () => {
+    const store = await setupWithDirectory()
+    DiscoverChatClis.mockResolvedValueOnce([
+      { name: 'ccr', path: 'C:\\tools\\ccr.cmd' },
+      { name: 'unknown-cli', path: 'C:\\tools\\unknown.cmd', capabilities: {} }
+    ])
+    await store.loadChatCliCandidates()
+    const hasCapability = (candidate, key) => candidate?.capabilities?.[key] === true
+    for (const candidate of store.chatCliCandidates) {
+      expect(hasCapability(candidate, 'subagents')).toBe(false)
+      expect(hasCapability(candidate, 'cancel')).toBe(false)
+      expect(hasCapability(candidate, 'resume')).toBe(false)
+    }
     expect(store.chatCliCandidates[0].capabilities).toBeUndefined()
-    expect(store.chatCliCandidates[0].capabilities?.subagents ?? false).toBe(false)
+    expect(store.chatCliCandidates[1].capabilities).toEqual({})
   })
 
   it('多会话并行：后台会话轮次事件不串入当前会话视图', async () => {
