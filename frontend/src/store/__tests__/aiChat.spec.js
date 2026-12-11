@@ -823,12 +823,22 @@ describe('aiChat store', () => {
     expect(store.chatTasks['chattask-1'].reply).toBe('增量')
   })
 
-  it('能力字段缺省等价全 false：旧候选对象缺 capabilities 不报错', async () => {
+  it('claude 候选 capabilities.subagents=true，旧候选缺字段仍降级全 false', async () => {
     const store = await setupWithDirectory()
+    // P1 后端真实形态：DiscoverChatClis 返回 claude 时附 capabilities，subagents 已置 true
+    DiscoverChatClis.mockResolvedValueOnce([
+      { name: 'claude', path: 'C:\\tools\\claude.cmd', capabilities: { subagents: true, cancel: true, resume: true } }
+    ])
     await store.loadChatCliCandidates()
     expect(store.chatCliCandidates).toHaveLength(1)
+    expect(store.chatCliCandidates[0].capabilities.subagents).toBe(true)
+    expect(store.chatCliCandidates[0].capabilities.cancel).toBe(true)
+    expect(store.chatCliCandidates[0].capabilities.resume).toBe(true)
+
+    // 旧候选对象缺 capabilities 不报错，前端可选链读取降级全 false
+    DiscoverChatClis.mockResolvedValueOnce([{ name: 'claude', path: 'C:\\tools\\claude.cmd' }])
+    await store.loadChatCliCandidates()
     expect(store.chatCliCandidates[0].capabilities).toBeUndefined()
-    // 前端消费一律可选链读取，缺字段走降级分支（不因 undefined 崩溃）
     expect(store.chatCliCandidates[0].capabilities?.subagents ?? false).toBe(false)
   })
 

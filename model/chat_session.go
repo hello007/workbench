@@ -204,8 +204,8 @@ type ChatCliInfo struct {
 // P0 只声明能力、不接入 ACP JSON-RPC 传输；未知 CLI / 未知能力恒 false。
 type ChatCliCapabilities struct {
 	// Subagents 表达「本仓已接入的子会话语义」，不是 CLI 原生 Task 能力：
-	// P0 parseChatStreamLine 尚未解析 Task 子代理公告、生产路径无真实子会话来源，
-	// 故 claude 亦保守 false；P1 接真实委派后置 true。
+	// P0 为契约预埋（生产路径无真实来源），P1 经 --mcp-config 本地 MCP bridge
+	// 接入真实委派工具面后 claude 已置 true；代理与未知 CLI 仍保守 false。
 	Subagents bool `json:"subagents"` // 是否可承载子会话公告事件
 	Cancel    bool `json:"cancel"`    // 是否支持运行中中断（claude control_request/interrupt）
 	Resume    bool `json:"resume"`    // 是否支持 --resume 续上下文

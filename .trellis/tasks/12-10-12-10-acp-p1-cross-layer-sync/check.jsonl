@@ -1,0 +1,7 @@
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核对 wailsjs 三处同步与基础类型约束"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核对错误码三处一致性与 warning 分流"}
+{"file": "docs/spec/ai-chat-service.md", "reason": "核对能力声明置 true 后 §11 叙述与测试口径一致"}
+{"file": "docs/spec/browser-channel.md", "reason": "核对 applySink 无新增、WSHub seq 与 RPCHiddenMethods 未改"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核对门禁未降级"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.9 逐项验收依据"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "阶段 7 与硬边界验收依据"}

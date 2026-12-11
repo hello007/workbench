@@ -14,12 +14,12 @@ import (
 
 // TestChatCliCapabilitiesFor_KnownAndUnknown 已知 CLI 按名静态标注能力，
 // 未知 CLI 与未知能力恒 false（前端按能力降级，不因字段缺失报错）。
-// Subagents 表达「本仓已接入」而非 CLI 原生能力：claude 原生支持 Task 子代理，
-// 但 P0 parseChatStreamLine 未解析其公告、生产路径无真实子会话来源，保守 false。
+// Subagents 表达「本仓已接入」而非 CLI 原生能力：P1 经 --mcp-config 本地
+// MCP bridge 接入真实委派工具面，子会话公告与事件流已有生产来源，claude 置 true。
 func TestChatCliCapabilitiesFor_KnownAndUnknown(t *testing.T) {
 	caps := chatCliCapabilitiesFor("claude")
-	if !caps.Cancel || !caps.Resume || caps.Subagents {
-		t.Errorf("claude 能力应为 subagents=false/cancel=true/resume=true，got %+v", caps)
+	if !caps.Subagents || !caps.Cancel || !caps.Resume {
+		t.Errorf("claude 能力应为 subagents=true/cancel=true/resume=true，got %+v", caps)
 	}
 	// 代理与其他 CLI 虽在已知白名单，但本仓未验证子会话公告/interrupt 回执，
 	// 保守标 false 防止前端启用无来源的能力入口。

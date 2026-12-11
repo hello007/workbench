@@ -112,6 +112,22 @@ describe('error', () => {
     })
   })
 
+  describe('AI 对话委派错误码登记（ACP P1 阶段 7）', () => {
+    it('E_CHAT_DELEGATE_CONFLICT / E_CHAT_DELEGATE_NOT_FOUND 取值与后端一致', () => {
+      expect(ErrorCode.ChatDelegateConflict).toBe('E_CHAT_DELEGATE_CONFLICT')
+      expect(ErrorCode.ChatDelegateNotFound).toBe('E_CHAT_DELEGATE_NOT_FOUND')
+    })
+
+    it('两码均为预期拒绝类（进 WARNING_CODES），handleError 走 warning 分流不拼前缀', () => {
+      handleError('委派失败: ', { code: ErrorCode.ChatDelegateConflict, message: '同一 requestId 的委派参数冲突' })
+      handleError('委派失败: ', { code: ErrorCode.ChatDelegateNotFound, message: '委派任务不存在' })
+      expect(ElMessage.warning).toHaveBeenCalledTimes(2)
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(1, '同一 requestId 的委派参数冲突')
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(2, '委派任务不存在')
+      expect(ElMessage.error).not.toHaveBeenCalled()
+    })
+  })
+
   describe('IP 封禁域新增错误码登记（连接管控八期）', () => {
     it('E_IP_BAN_CIDR_INVALID / E_IP_BAN_CIDR_WHITELISTED 取值与后端一致', () => {
       expect(ErrorCode.IPBanCidrInvalid).toBe('E_IP_BAN_CIDR_INVALID')
