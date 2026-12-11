@@ -1905,3 +1905,38 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 285: ACP P2 需求收敛与能力字段契约收口
+
+**Date**: 2026-12-11
+**Task**: ACP P2 需求收敛与能力字段契约收口
+**Branch**: `master`
+
+### Summary
+
+完成 P2 四项收敛（Q1 worktree 延后、Q2 能力字段契约收口、Q3 DAG 独立分支继续、Q4 gate 复用 requires_action）；实现前调研证实当前无 ACP 协议客户端，Q2 由握手升级修正为能力字段契约收口；补齐前后端可证伪测试，修正 omitempty struct 零值契约表述；六条硬边界全部守住，测试与构建全绿。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dd25ce7a` | (see git log) |
+| `5785c9fc` | (see git log) |
+| `70416c4c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
