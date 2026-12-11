@@ -1839,3 +1839,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 283: ACP P1 阶段 7：跨层同步
+
+**Date**: 2026-12-11
+**Task**: ACP P1 阶段 7：跨层同步
+**Branch**: `master`
+
+### Summary
+
+完成阶段7跨层同步：两个委派错误码三处对齐（后端常量已有，前端 ErrorCode/WARNING_CODES 与日志规范补齐），claude 能力 subagents 由 false 置 true 并同步前后端断言与规范叙述，wailsjs 三处逐项核对无需同步，applySink/WSHub seq/RPCHiddenMethods 仅复核零改动。go test ./...、npm test、npm run build、npm run test:coverage 全绿（前端覆盖率 87.82%/81.6%/85.93%/90.46% 高于 70% 门禁）。阶段7提交后停下，未进入阶段8或P2。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `88a354ca` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
