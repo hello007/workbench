@@ -1,0 +1,7 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "§11 ACP 子会话投影契约与 §6 Tests Required 断言表；含阶段 6 保留正文假绿陷阱与成本可证伪口径"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "后端分层门禁（model/server ≥80% + service ≥76% + util ≥40%）与前端 ≥70% 硬门禁，禁止降级"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 语义锚、fixtures 单一数据源、禁 waitForTimeout/nth/硬编码下标、spec 目录与 vitest test.exclude 同步纪律"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "E_CHAT_DELEGATE_CONFLICT / E_CHAT_DELEGATE_NOT_FOUND 三处对齐与前端 warning 分流依据"}
+{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 8 范围、第 7 节硬边界、第 8 节 Definition of Done"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.10 测试策略六类断言与成本可证伪验证口径"}
+{"file": "docs/agent-resources/conventions/project-boundaries.md", "reason": "Go + Vue 分层边界；阶段 8 不改生产代码，仅测试文件与必要测试配置"}
