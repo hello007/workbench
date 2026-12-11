@@ -1,0 +1,9 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "质量检查的契约真相源：事件统一出口与锁序、workState/stopReason 口径、requestId+eventSeq 判别、成本不变量、能力声明握手升级与降级路径、result 残余风险禁伪修"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核查 model/App 签名变更是否完整同步 wailsjs 三处、是否误用具名 string；P2 设计若落地须逐项比对"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核查新增错误码是否完成三处同步、日志是否用 slog、事件与错误分流是否合规"}
+{"file": "docs/spec/browser-channel.md", "reason": "核查 service 事件是否仍走 EventSink 统一出口、RPCHiddenMethods 判定、WSHub seq 与 server/ws.go 是否零改动"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核查 E2E 断言是否用语义锚、mock 单一数据源、禁 waitForTimeout、新增 spec 目录同步 vitest exclude；本轮设计不写测试但检查阶段须守"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "后端 model/server ≥80% + service ≥76% + util ≥40%、前端 ≥70% 门禁；P2 若进入实现阶段须按此验证"}
+{"file": "docs/spec/test-stability.md", "reason": "测试稳定性：mtime/固定端口禁隐式环境依赖、前端重链路用例级超时 + vi.waitFor 双层兜底，禁全局放宽与 sleep"}
+{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "核查 P2 设计是否守住 P1 八项决策与四项 Out of Scope 边界，worktree 隔离是否确实延后"}
+{"file": ".trellis/tasks/12-11-acp-p2-scope/research/acp-initialize-feasibility.md", "reason": "核查 P2 实现是否按修正后 Q2 口径执行、未误把 MCP server initialize 当作 ACP 握手"}
