@@ -686,4 +686,99 @@ test.describe('AI 对话工作台', () => {
         }])
     })
   })
+
+  // ===== ACP P1 阶段 8：事件恢复与 requestId 二维判别 =====
+  // 覆盖可观察的 UI 收敛面；父子映射本身为 store 内存态、无 UI 锚，
+  // 由 aiChat.spec.js 的 restoreChatTaskState 用例直接断言（见用例 B 注释）。
+  test.describe('委派事件恢复', () => {
+    // ListChatActiveTasks 调用序：① 初始打开面板（无任务）② 切回仍报在途
+    // ③ 切回首次查无 ④ 点击「重试」二次查无。耗尽后 hold last。
+    test.use({
+      wailsOverrides: {
+        ListChatDirectories: [CHAT_DIR],
+        ListChatSessions: [DELEGATE_SESSION],
+        GetChatSession: DELEGATE_SESSION,
+        ListChatActiveTasks: {
+          __sequence__: [
+            [],
+            [{
+              taskId: 'chattask-restore-e2e', chatSessionId: DELEGATE_PARENT_ID,
+              sessionId: 'child-restore-e2e', requestId: 'req-restore-e2e',
+              workState: 'running', eventSeq: 1, reply: '子回复'
+            }],
+            [],
+            []
+          ]
+        }
+      }
+    })
+
+    test('同 requestId：同序号补发忽略 / 高序号推进 / 序号回退按新纪元重置', async ({ page }) => {
+      await openDelegateChat(page)
+      const child = 'child-replay-e2e'
+      const requestId = 'req-replay-e2e'
+      const taskId = 'chattask-replay-e2e'
+      await emitWailsEvent(page, 'chat-task:subagent', {
+        taskId: '', chatSessionId: DELEGATE_PARENT_ID, sessionId: child,
+        childSessionId: child, parentSessionId: DELEGATE_PARENT_ID,
+        workState: 'running', requestId
+      })
+      const output = (seq, text) => ({
+        taskId, chatSessionId: DELEGATE_PARENT_ID, sessionId: child,
+        requestId, workState: 'running', eventSeq: seq, text
+      })
+      const bubble = page.locator('.chat-msg-bubble.is-streaming')
+
+      await emitWailsEvent(page, 'chat-task:output', output(1, '首帧'))
+      await expect(bubble).toContainText('首帧')
+      // 同序号补发帧：基准不回退、正文不重复累加
+      await emitWailsEvent(page, 'chat-task:output', output(1, '补发帧'))
+      await expect(bubble).toContainText('首帧')
+      await expect(bubble).not.toContainText('补发帧')
+      // 高序号真实增量：应用并推进基准
+      await emitWailsEvent(page, 'chat-task:output', output(2, '增量'))
+      await expect(bubble).toContainText('首帧增量')
+      // 序号回退：跨进程重放按新纪元接受并重置基准；随后同序号帧仍按补发忽略
+      await emitWailsEvent(page, 'chat-task:output', output(1, '新纪元'))
+      await expect(bubble).toContainText('首帧增量新纪元')
+      await emitWailsEvent(page, 'chat-task:output', output(1, '新纪元补发'))
+      await expect(bubble).not.toContainText('新纪元补发')
+    })
+
+    // 父子映射（subagentSessions）为 store 内存态、无 UI 锚，其「在途保留 /
+    // 历史丢弃」由 aiChat.spec.js 的 restoreChatTaskState 用例直接断言；本例
+    // 只验证可观察面：在途恢复保分组、首次查无留占位、二次查无收敛摘除。
+    test('面板切回按在途白名单恢复子轮次，二次查无才摘除流式分组', async ({ page }) => {
+      await openDelegateChat(page)
+      const child = 'child-restore-e2e'
+      await emitWailsEvent(page, 'chat-task:subagent', {
+        taskId: '', chatSessionId: DELEGATE_PARENT_ID, sessionId: child,
+        childSessionId: child, parentSessionId: DELEGATE_PARENT_ID,
+        workState: 'running', requestId: 'req-restore-e2e'
+      })
+      await emitWailsEvent(page, 'chat-task:output', {
+        taskId: 'chattask-restore-e2e', chatSessionId: DELEGATE_PARENT_ID, sessionId: child,
+        requestId: 'req-restore-e2e', workState: 'running', eventSeq: 1, text: '子回复'
+      })
+      const group = page.locator(`.chat-subagent-group-label[data-session-id="${child}"]`)
+      await expect(group).toBeVisible()
+
+      // 切走再切回：后端仍报在途 -> 子轮次与来源分组保留，不出现 unknown 占位
+      await openPanel(page, 'directory')
+      await openPanel(page, 'ai-chat')
+      await expect(group).toBeVisible()
+      await expect(page.locator('.chat-unknown-hint')).toHaveCount(0)
+
+      // 首次查无：unknown 占位保留已累积回复，不把最后 running 当当前态
+      await openPanel(page, 'directory')
+      await openPanel(page, 'ai-chat')
+      await expect(page.locator('.chat-unknown-hint')).toBeVisible()
+      await expect(group).toBeVisible()
+
+      // 二次查无：摘除轮次，流式分组消失且历史公告不重建（不复用旧映射造幽灵分组）
+      await page.locator('.chat-unknown-hint').getByRole('button', { name: '重试' }).click()
+      await expect(group).toHaveCount(0)
+      await expect(page.locator('.chat-msg-bubble.is-streaming')).toHaveCount(0)
+    })
+  })
 })
