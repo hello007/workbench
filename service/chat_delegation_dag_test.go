@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"workbench/model"
 )
@@ -543,5 +544,60 @@ func TestDagDelegate_CloseAllConcurrentActivationNoLeak(t *testing.T) {
 		if !killed {
 			t.Fatalf("关停后残留未 Kill 的子会话进程: %s", rt.chatSessionID)
 		}
+	}
+}
+
+// Q4 gate 与 Q3 DAG 衔接：上游卡在工具授权（requires_action）时下游保持 waiting
+// （未 spawn、无事件、不在在途列表），上游放行 done 后按 dependsOn 规则启动。
+func TestDagDelegate_UpstreamRequiresActionKeepsDownstreamWaiting(t *testing.T) {
+	svc, sink, parent, count, at := newDagSvc(t)
+	defer svc.CloseAll()
+	ctx := context.Background()
+
+	a := svc.delegateTask(ctx, parent, ChatDelegateTaskParams{Task: "A", RequestID: "req-a-gate"})
+	b := svc.delegateTask(ctx, parent, ChatDelegateTaskParams{
+		Task: "B", RequestID: "req-b-gate", DependsOn: []string{"req-a-gate"},
+	})
+	if a.Status != chatDelegationRunning || b.Status != chatDelegationWaiting {
+		t.Fatalf("A 应运行、B 应等待: a=%+v b=%+v", a, b)
+	}
+	if count() != 1 {
+		t.Fatalf("B 等待期只应有 A 一个进程，实际 %d", count())
+	}
+
+	sendA := at(0).send
+	sendA <- controlRequestLine("ap-gate", "Bash", "{\"command\":\"echo hi\"}", "上游工具授权")
+	waitFor(t, 5*time.Second, func() bool { return chatApprovalPending(svc, "ap-gate") })
+	stA := svc.GetChatTaskState(a.TaskID)
+	if stA == nil || stA.WorkState != model.ChatWorkStateRequiresAction || stA.StopReason != "" {
+		t.Fatalf("上游审批期应为 requires_action 且无 stopReason: %+v", stA)
+	}
+	if st := svc.taskStatus(ChatDelegateLookupParams{RequestID: "req-b-gate"}); st.Status != chatDelegationWaiting {
+		t.Fatalf("上游审批期下游应保持 waiting: %+v", st)
+	}
+	if active := svc.ListChatActiveTasks(parent); len(active) != 1 || active[0].TaskID != a.TaskID {
+		t.Fatalf("下游未 spawn，不应出现在在途列表: %+v", active)
+	}
+
+	// 放行审批（按真实来源子会话应答）→ 上游 done → 下游自动衔接。
+	if err := svc.RespondChatApprovalForSession("ap-gate", a.ChildSessionID, true); err != nil {
+		t.Fatalf("上游审批放行: %v", err)
+	}
+	sendA <- assistantLine("claude-a", "A 放行后完成")
+	sendA <- resultLine("claude-a")
+	doneA := sink.waitDone(t)
+	if doneA.TaskID != a.TaskID || doneA.StopReason != model.ChatStopReasonEndTurn {
+		t.Fatalf("上游应正常结束: %+v", doneA)
+	}
+	// 事件经 emitChatTaskEvent 统一出口：done 载荷必带出口注入的业务序号与身份，
+	// 绕过出口直发会漏这两个字段。
+	if doneA.EventSeq <= 0 || doneA.RequestID != "req-a-gate" {
+		t.Fatalf("上游 done 缺统一出口注入的 eventSeq/requestId: %+v", doneA)
+	}
+	if count() != 2 {
+		t.Fatalf("上游 done 后下游应被激活 spawn（共 %d 个进程）", count())
+	}
+	if st := svc.taskStatus(ChatDelegateLookupParams{RequestID: "req-b-gate"}); st.Status != chatDelegationRunning {
+		t.Fatalf("上游 done 后下游应 running: %+v", st)
 	}
 }

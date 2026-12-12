@@ -291,8 +291,11 @@ func TestChatService_GetChatTaskState_WorkStateRequiresAction(t *testing.T) {
 	svc.approvals["req-1"] = &chatApproval{requestID: "req-1", chatSessionID: "sess-1", turnID: turn.id}
 	svc.mu.Unlock()
 
+	// Q4 gate 语义：requires_action 是审批型关卡的唯一等待态，非终态不得带 stopReason。
 	if st := svc.GetChatTaskState("task-1"); st == nil || st.WorkState != model.ChatWorkStateRequiresAction {
 		t.Errorf("待审批 workState: got %+v", st)
+	} else if st.StopReason != "" {
+		t.Errorf("requires_action 不得携带 stopReason，got %q", st.StopReason)
 	}
 	svc.mu.Lock()
 	delete(svc.approvals, "req-1")
@@ -301,6 +304,8 @@ func TestChatService_GetChatTaskState_WorkStateRequiresAction(t *testing.T) {
 	svc.mu.Unlock()
 	if st := svc.GetChatTaskState("task-1"); st == nil || st.WorkState != model.ChatWorkStateRunning {
 		t.Errorf("执行中 workState: got %+v", st)
+	} else if st.StopReason != "" {
+		t.Errorf("running 不得携带 stopReason，got %q", st.StopReason)
 	}
 	if st := svc.GetChatTaskState("missing"); st != nil {
 		t.Errorf("查无轮次应返回 nil 兼容旧调用方，got %+v", st)

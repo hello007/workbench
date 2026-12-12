@@ -1230,6 +1230,11 @@ func TestChatService_Approval_AllowDeny(t *testing.T) {
 		t.Fatalf("RespondChatApproval allow: %v", err)
 	}
 	waitFor(t, 5*time.Second, func() bool { return len(fake.stdinSnapshot()) >= 2 })
+	// Q4 gate 放行：未决审批摘除后 workState 由 requires_action 回落 running，
+	// 关卡等待态不是第六态，也不改写 stopReason。
+	if st := svc.GetChatTaskState(taskID); st == nil || st.WorkState != model.ChatWorkStateRunning || st.StopReason != "" {
+		t.Errorf("allow 后工作态应回落 running 且无 stopReason: %+v", st)
+	}
 	lines := fake.stdinSnapshot()
 	var found bool
 	for _, line := range lines[1:] {
@@ -1311,12 +1316,25 @@ func TestChatService_Approval_AutoSettleOnTurnEnd(t *testing.T) {
 	// 轮直接收尾（模拟 CLI 自行结束）：未决审批自动拒绝
 	sender <- assistantLine("claude-s-1", "跳过该工具")
 	sender <- resultLine("claude-s-1")
-	sink.waitDone(t)
+	done := sink.waitDone(t)
+	if done.WorkState != model.ChatWorkStateIdle || done.StopReason != model.ChatStopReasonEndTurn {
+		t.Errorf("关卡放行后正常收尾应为 idle/end_turn: %+v", done)
+	}
 
-	// cancelled 事件 + deny 回写 stdin
+	// cancelled 事件 + deny 回写 stdin；载荷带审批身份与来源会话键（父审批为空串）
 	waitFor(t, 5*time.Second, func() bool {
 		return sink.countEvents("chat-approval:cancelled") >= 1
 	})
+	cancelled, ok := sink.last(t, "chat-approval:cancelled").(map[string]any)
+	if !ok {
+		t.Fatalf("cancelled 载荷应为 map，got %T", sink.last(t, "chat-approval:cancelled"))
+	}
+	if cancelled["requestId"] != "req-stale-1" || cancelled["chatSessionId"] != sess.ID {
+		t.Errorf("cancelled 身份维度异常: %v", cancelled)
+	}
+	if _, ok := cancelled["sourceSessionId"]; !ok {
+		t.Errorf("cancelled 必须携带 sourceSessionId 键（父审批为空串）: %v", cancelled)
+	}
 	waitFor(t, 5*time.Second, func() bool { return len(fake.stdinSnapshot()) >= 2 })
 	var denyWritten bool
 	for _, line := range fake.stdinSnapshot()[1:] {

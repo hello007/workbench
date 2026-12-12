@@ -1,0 +1,12 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "Q4 契约真相源：§11 emitChatTaskEvent 单点与锁序、workState 五态与 stopReason 仅 idle 有效、requires_action 推导、chat-question/chat-approval 交互链路、requestId+eventSeq 二维判别、父子投影路由与成本不变量"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "跨层同步判定依据：model/App 签名与 wailsjs 三处同步规则、基础类型约束；本任务判定零生成面改动，需据此复核"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "审批失效应答的错误文本与 handleError 分流、slog 日志纪律；本任务无新错误码，须据规范确认不触发三处同步"}
+{"file": "docs/spec/browser-channel.md", "reason": "applySink 仅复核与事件出口：service 事件经既有 EventSink，server/ws.go 零改动，WSHub seq 不参与业务键判别"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 纪律：fixtures.js 引入 test/expect、wails-mock-defaults.js 单一数据源、禁 waitForTimeout/findAll(...)[n]/td.nth(n)、语义锚与监听计数相对增量"}
+{"file": "docs/spec/confirm-dialog.md", "reason": "审批弹窗形态与 E2E 实例驻留：EP 2.14 关闭后实例仍在 DOM，审批链断言须用 :visible/filter(hasText) 避免误命中"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "实现阶段测试门禁：后端 model/server ≥80%、service ≥76%、util ≥40%，前端 ≥70%；本轮设计阶段仅登记验收口径"}
+{"file": "docs/spec/test-stability.md", "reason": "测试稳定性：禁隐式依赖 mtime/固定端口、禁全局放宽超时，审批/取消链测试须用注入式断言"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 AI 成本口径：关卡状态汇聚禁止把子 total_cost_usd 累加进父成本或 Stats.TotalCostUSD"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/prd.md", "reason": "Q4 上游决策来源：第 6/7/9 节 Q4 行、P2 六条硬边界、首批排序与降级路径"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-q3-task-dag/prd.md", "reason": "Q3 契约收敛与跨层同步判定写法借鉴：requestId 节点身份、dependsOn 时序、waiting/终态与不新增第五态口径"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/research/acp-initialize-feasibility.md", "reason": "能力发现仍静态标注、真 ACP 握手延后；Q4 gate 语义不得引入新协议客户端或执行通道"}

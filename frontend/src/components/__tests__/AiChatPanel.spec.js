@@ -1178,6 +1178,27 @@ describe('AiChatPanel.vue', () => {
       wrapper = null
     })
 
+    it('展示中弹窗收到 cancelled 后应答失效：按来源会话应答且静默降级不弹 error', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      let resolveConfirm
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise((r) => { resolveConfirm = r }))
+      RespondChatApprovalForSession.mockRejectedValueOnce(new Error('审批请求不存在或已失效'))
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-stale-display', chatSessionId: 'child-1', sourceSessionId: 'child-1',
+        taskId: 'task-stale', toolName: 'Bash', input: {}, description: '子会话工具授权'
+      })
+      await flushPromises()
+      eventHandlers['chat-approval:cancelled']({
+        requestId: 'req-stale-display', chatSessionId: 'child-1',
+        sourceSessionId: 'child-1', reason: '任务已结束'
+      })
+      resolveConfirm('confirm')
+      await flushPromises()
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-stale-display', 'child-1', true)
+      expect(ElMessage.error).not.toHaveBeenCalled()
+    })
+
     it('子会话审批取消提示来源子会话', async () => {
       wrapper = createWrapper()
       await flushPromises()

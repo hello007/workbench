@@ -571,7 +571,8 @@ func TestCancelChatTask_CascadesOnlyAwaitingDirectChildren(t *testing.T) {
 	svc.sessions[c3] = &chatSessionRuntime{chatSessionID: c3, eventChatSessionID: parent, executing: c3Turn}
 	svc.sessions[g1] = &chatSessionRuntime{chatSessionID: g1, eventChatSessionID: c1, queue: []*chatTurnRuntime{g1Turn}}
 	svc.sessions[other] = &chatSessionRuntime{chatSessionID: other, eventChatSessionID: "other-parent", queue: []*chatTurnRuntime{otherTurn}}
-	svc.approvals["ap-c3"] = &chatApproval{requestID: "ap-c3", chatSessionID: c3, turnID: c3Turn.id}
+	// 子会话审批的真实形状：sourceSessionID 由 registerApproval 置为子会话 id。
+	svc.approvals["ap-c3"] = &chatApproval{requestID: "ap-c3", chatSessionID: c3, sourceSessionID: c3, turnID: c3Turn.id}
 	svc.subagents[c1], svc.subagents[c2], svc.subagents[c3] = parent, parent, parent
 	svc.subagents[g1], svc.subagents[other] = c1, "other-parent"
 	svc.delegations["req-c1"] = &chatDelegationRecord{requestID: "req-c1", taskID: c1Turn.id, status: chatDelegationRunning}
@@ -621,6 +622,13 @@ func TestCancelChatTask_CascadesOnlyAwaitingDirectChildren(t *testing.T) {
 	// 不等 CLI result 才撤前端弹窗（归档 PRD 9.3「审批取消」契约）。
 	if n := sink.countEvents("chat-approval:cancelled"); n != 1 {
 		t.Errorf("被级联的 requires_action 子会话应恰好发 1 条审批取消事件: got %d", n)
+	}
+	cancelled, ok := sink.last(t, "chat-approval:cancelled").(map[string]any)
+	if !ok {
+		t.Fatalf("cancelled 载荷应为 map，got %T", sink.last(t, "chat-approval:cancelled"))
+	}
+	if cancelled["requestId"] != "ap-c3" || cancelled["sourceSessionId"] != c3 || cancelled["chatSessionId"] != c3 {
+		t.Errorf("级联取消的 cancelled 事件应带审批身份与来源子会话: %v", cancelled)
 	}
 }
 

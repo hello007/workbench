@@ -215,3 +215,47 @@ func TestChatService_RespondChatSubagentQuestion(t *testing.T) {
 		t.Error("空答案应报错")
 	}
 }
+
+// TestChatService_Approval_AutoSettleOnProcessExit Q4 超时/取消收口第二入口：
+// 进程退出由 sessionProcessExit 调 settleApprovals 自动 deny + 发 cancelled，
+// 载荷带审批身份与来源会话键；退出后审批已失效，不能再被应答消耗。
+func TestChatService_Approval_AutoSettleOnProcessExit(t *testing.T) {
+	svc, sink := newChatSvcForTest(t)
+	defer svc.CloseAll()
+	sess, err := svc.CreateChatSession("dir-1", "进程退出审批", "C:/proj")
+	if err != nil {
+		t.Fatalf("CreateChatSession: %v", err)
+	}
+
+	fake, sender := newFakeBlocking("")
+	wireFakeFactory(svc, func() *fakeChatProcess { return fake })
+
+	taskID, err := svc.RunChat(sess.ID, "长任务", "default", "")
+	if err != nil {
+		t.Fatalf("RunChat: %v", err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		st := svc.GetChatTaskState(taskID)
+		return st != nil && st.Running
+	})
+	sender <- controlRequestLine("req-exit", "Bash", `{"command":"echo hi"}`, "进程退出前授权")
+	waitFor(t, 5*time.Second, func() bool { return chatApprovalPending(svc, "req-exit") })
+
+	// 关闭输出流模拟进程退出，pump 收尾走 sessionProcessExit。
+	close(sender)
+	waitFor(t, 5*time.Second, func() bool { return sink.countEvents("chat-approval:cancelled") >= 1 })
+
+	cancelled, ok := sink.last(t, "chat-approval:cancelled").(map[string]any)
+	if !ok {
+		t.Fatalf("cancelled 载荷应为 map，got %T", sink.last(t, "chat-approval:cancelled"))
+	}
+	if cancelled["requestId"] != "req-exit" || cancelled["chatSessionId"] != sess.ID {
+		t.Errorf("进程退出 cancelled 身份维度异常: %v", cancelled)
+	}
+	if _, ok := cancelled["sourceSessionId"]; !ok {
+		t.Errorf("cancelled 必须携带 sourceSessionId 键（父审批为空串）: %v", cancelled)
+	}
+	if err := svc.RespondChatApproval("req-exit", false); err == nil {
+		t.Error("进程退出后审批应已失效")
+	}
+}
