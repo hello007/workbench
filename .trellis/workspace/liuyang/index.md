@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-5.md`
-- **Total Sessions**: 285
-- **Last Active**: 2026-12-11
+- **Total Sessions**: 286
+- **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-5.md` | ~1942 | Active |
+| `journal-5.md` | ~1975 | Active |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
 | `journal-2.md` | ~1959 | Archived |
@@ -33,6 +33,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 286 | 2026-12-12 | ACP P2 Q3 task DAG 契约设计与实现 | `97928511` | `master` |
 | 285 | 2026-12-11 | ACP P2 需求收敛与能力字段契约收口 | `dd25ce7a`, `5785c9fc`, `70416c4c` | `master` |
 | 284 | 2026-12-11 | ACP P1 阶段8 测试与可证伪验证 | `c8038b19` | `master` |
 | 283 | 2026-12-11 | ACP P1 阶段 7：跨层同步 | `88a354ca` | `master` |

@@ -1940,3 +1940,36 @@ AI 任务历史统计补齐四状态计数（success/failed/canceled/timeout）�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 286: ACP P2 Q3 task DAG 契约设计与实现
+
+**Date**: 2026-12-12
+**Task**: ACP P2 Q3 task DAG 契约设计与实现
+**Branch**: `master`
+
+### Summary
+
+完成 Q3 task DAG 独立任务：先收敛 requestId+dependsOn 声明、DFS 无环校验、waiting 调度与失败独立分支继续的契约，再实现 service 域 DAG 注册表、关闭态守卫与单测；错误码三处同步，事件出口/锁序/二维判别/成本口径与硬边界零改动。go vet、四包门禁、race+goleak、前端全量测试均通过。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `97928511` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
