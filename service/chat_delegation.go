@@ -17,6 +17,9 @@ package service
 //     父 id 存 eventChatSessionID），复用 spawnSessionProcess / processFactory /
 //     槽位上限 4 / 空闲回收；子轮次事件经 emitChatTaskEvent 传父/子二维，公告走
 //     announceSubagent 单点且先于任何子事件；父取消仅级联等待中的直接子。
+//   - P2 task DAG：requestId 兼作节点 ID，dependsOn 声明依赖（未知依赖可先登记）；
+//     登记时 DFS 无环校验，成环零注册/零 spawn/零事件；依赖全 done 才激活等待节点，
+//     依赖 failed/cancelled 只让等待方保持 waiting（独立分支继续），不改 workState 枚举。
 
 import (
 	"context"
@@ -68,13 +71,15 @@ const (
 // ChatDelegateTaskParams delegate_task 入参。字段只用基础类型（禁具名 string）。
 // Task 为任务 prompt；Role 限制枚举（general/review/research）；Mode 取 async/wait；
 // TimeoutMs 仅 wait 有效且上限 45_000；RequestId 为调用方稳定幂等键（空则由
-// 后端生成新键，不参与幂等命中）。
+// 后端生成新键，不参与幂等命中）。DependsOn 为依赖节点的 requestId 列表（P2 DAG），
+// 空等价无依赖回落 P1 单委派；未知依赖允许先登记为 waiting 边目标。
 type ChatDelegateTaskParams struct {
-	Task      string `json:"task"`
-	Role      string `json:"role,omitempty"`
-	Mode      string `json:"mode,omitempty"`
-	TimeoutMs int    `json:"timeoutMs,omitempty"`
-	RequestID string `json:"requestId,omitempty"`
+	Task      string   `json:"task"`
+	Role      string   `json:"role,omitempty"`
+	Mode      string   `json:"mode,omitempty"`
+	TimeoutMs int      `json:"timeoutMs,omitempty"`
+	RequestID string   `json:"requestId,omitempty"`
+	DependsOn []string `json:"dependsOn,omitempty"`
 }
 
 // ChatDelegateLookupParams task_status / task_cancel 共用入参，二选一。
@@ -96,7 +101,13 @@ type ChatDelegateResult struct {
 	// CostUSD 为子轮次 result 行的 total_cost_usd（P1 阶段 5），仅展示字段，
 	// 供子任务卡片显示；父会话成本与 M4 聚合均不包含该值。
 	CostUSD float64 `json:"costUsd,omitempty"`
-	Error   string  `json:"error,omitempty"`
+	// P2 DAG 观察面（task_status 填写）：DependsOn 为声明的依赖节点 requestId；
+	// WaitingDeps 为尚未 done 的依赖（未知依赖亦计入）；DepsSatisfied 为两者长度为零。
+	// 全部为基础类型/基础切片，不参与 Wails 生成面（本结构仅 MCP tool_result 文本）。
+	DependsOn     []string `json:"dependsOn,omitempty"`
+	WaitingDeps   []string `json:"waitingDeps,omitempty"`
+	DepsSatisfied bool     `json:"depsSatisfied,omitempty"`
+	Error         string   `json:"error,omitempty"`
 }
 
 // ===== 内存幂等表 =====
@@ -108,6 +119,8 @@ const (
 	chatDelegationDone      = "done"
 	chatDelegationFailed    = "failed"
 	chatDelegationCancelled = "cancelled"
+	// P2 DAG 等待态：依赖未全部 done，节点已登记但未 spawn、未占槽位、无事件。
+	chatDelegationWaiting = "waiting"
 )
 
 // chatDelegationRecord 一条委派工作记录。纯内存态，随会话/轮次收尾清除。
@@ -120,12 +133,104 @@ type chatDelegationRecord struct {
 	taskID         string // 子轮次 task id（spawn 后回填）
 	role           string
 	mode           string
+	timeoutMs      int      // wait 模式等待上限（DAG 激活时原样复用）
+	task           string   // 原始任务正文（DAG waiting 节点激活时复用 spawn 路径）
+	dependsOn      []string // P2 DAG 依赖节点 requestId（归一后，空=无依赖）
 	status         string
 	resultRef      string // done 后的结果引用（幂等重试用）
 	reply          string
 	costUSD        float64 // 子 result 行的展示成本（只入委派结果，不落盘、不聚合）
 	errMsg         string
 	createdAt      time.Time
+}
+
+// ===== P2 task DAG 依赖注册表（纯内存态，与 delegations 同键同锁 s.mu）=====
+
+// chatDagNode DAG 节点：requestId 即节点 ID，status 为调度态
+// （waiting/running/done/failed/cancelled），不是 workState 第五态、不注入任何
+// chat-task:* 事件载荷。终态保留供下游依赖判定（与 P1 幂等表生命周期对齐）。
+type chatDagNode struct {
+	requestID       string
+	dependsOn       []string
+	status          string
+	parentSessionID string
+	childSessionID  string // spawn 成功后回填
+	taskID          string // spawn 成功后回填
+}
+
+// normalizeDagDependsOn 过滤空白依赖项、保留声明顺序（顺序稳定才能与幂等表比对）。
+func normalizeDagDependsOn(dependsOn []string) []string {
+	var out []string
+	for _, dep := range dependsOn {
+		if dep = strings.TrimSpace(dep); dep != "" {
+			out = append(out, dep)
+		}
+	}
+	return out
+}
+
+// stringSliceEqual 基础字符串切片逐位比较（nil 与空切片等价）。
+func stringSliceEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// dagHasCycleLocked 增量无环校验（调用方持 s.mu）：从新节点的每个依赖出发沿
+// dependsOn DFS，路径回到新 requestId 即成环。表中暂缺的依赖视为合法未知叶
+// （允许先声明后注册）；visited 防重复遍历、污染成环不死循环。已有节点此前
+// 已校验无环，新节点只可能因边指向自身成环，故本增量判定完整。
+func (s *ChatService) dagHasCycleLocked(requestID string, dependsOn []string) bool {
+	visited := map[string]bool{}
+	var walk func(string) bool
+	walk = func(id string) bool {
+		if id == requestID {
+			return true
+		}
+		if visited[id] {
+			return false
+		}
+		visited[id] = true
+		node := s.dagNodes[id]
+		if node == nil {
+			return false // 未知叶节点：合法，等待其注册
+		}
+		for _, dep := range node.dependsOn {
+			if walk(dep) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, dep := range dependsOn {
+		if walk(dep) {
+			return true
+		}
+	}
+	return false
+}
+
+// dagWaitingDepsLocked 返回尚未 done 的依赖 ID（未知依赖亦视为未满足，调用方持 s.mu）。
+func (s *ChatService) dagWaitingDepsLocked(dependsOn []string) []string {
+	var out []string
+	for _, dep := range dependsOn {
+		node := s.dagNodes[dep]
+		if node == nil || node.status != chatDelegationDone {
+			out = append(out, dep)
+		}
+	}
+	return out
+}
+
+// dagDepsSatisfiedLocked 直接依赖全部 done 才满足（未知依赖恒不满足，调用方持 s.mu）。
+func (s *ChatService) dagDepsSatisfiedLocked(dependsOn []string) bool {
+	return len(s.dagWaitingDepsLocked(dependsOn)) == 0
 }
 
 // ===== IPC（本地回环，主进程 ← MCP bridge 子进程）=====
@@ -311,6 +416,12 @@ func chatDelegateRolePrompt(role string) string {
 // （不带 --resume 父 session），不复制父会话历史。
 // 槽位触顶返回 E_CHAT_PROCESS_LIMIT 且记录 failed，不静默排队。
 func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p ChatDelegateTaskParams) ChatDelegateResult {
+	return s.delegateTaskInternal(ctx, chatSessionID, p, false)
+}
+
+// delegateTaskInternal 的 fromActivation 仅供 DAG 激活路径重入：占位 queued 态
+// 对外部重试返回中间结果、不重复 spawn；激活调用才复用该占位记录完成启动。
+func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID string, p ChatDelegateTaskParams, fromActivation bool) ChatDelegateResult {
 	if err := ctx.Err(); err != nil {
 		return ChatDelegateResult{Status: chatDelegationFailed, Error: err.Error()}
 	}
@@ -339,6 +450,7 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 	if strings.TrimSpace(requestID) == "" {
 		requestID = newChatTaskID()
 	}
+	dependsOn := normalizeDagDependsOn(p.DependsOn)
 
 	// 父会话元数据与执行配置在 s.mu 外读（二者内部各自持锁）；父会话查无时
 	// cwd 留空（bridge 注入的父 id 正常路径恒存在，兼容未建会话的直接调用）。
@@ -349,28 +461,80 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 	settings := s.GetChatSettings()
 
 	s.mu.Lock()
-	if rec, ok := s.delegations[requestID]; ok {
-		// 参数一致性比对（与阶段 1 同口径：早期记录缺 role/mode 时空值等价默认）。
-		if rec.chatSessionID != chatSessionID || rec.role != role || rec.mode != mode {
-			s.mu.Unlock()
-			// Error 文本带机器码（AppError.Error() 形如 [E_...] 文案），MCP
-			// tool_result 仅携带字符串字段，不能依赖单独 code 字段分流。
-			return ChatDelegateResult{Status: chatDelegationFailed, Error: model.NewAppError(
-				model.ErrCodeChatDelegateConflict, "同一 requestId 的委派参数冲突").Error()}
+	if s.closing {
+		// CloseAll 已置关停态：不注册、不占槽位、不 spawn、不发事件。
+		// DAG 激活占位（waiting→queued 尚未 spawn）回退 waiting，避免留下
+		// 无进程支撑的 queued/running 态；在途已 spawn 的工作由 CloseAll 照常回收。
+		if fromActivation {
+			if cur := s.delegations[requestID]; cur != nil && cur.status == chatDelegationQueued &&
+				cur.childSessionID == "" && len(cur.dependsOn) > 0 {
+				cur.status = chatDelegationWaiting
+				if node := s.dagNodes[requestID]; node != nil {
+					node.status = chatDelegationWaiting
+				}
+			}
 		}
-		result := delegationResult(rec)
 		s.mu.Unlock()
-		return result
+		return ChatDelegateResult{Status: chatDelegationFailed, Error: "服务正在关闭，无法新建子会话"}
 	}
-	rec := &chatDelegationRecord{
-		requestID:     requestID,
-		chatSessionID: chatSessionID,
-		role:          role,
-		mode:          mode,
-		status:        chatDelegationQueued,
-		createdAt:     time.Now(),
+	var rec *chatDelegationRecord
+	if cur, ok := s.delegations[requestID]; ok {
+		rec = cur
+		// DAG 激活占位：终态回调已把依赖满足的 waiting 节点切回 queued，
+		// 只有激活调用（fromActivation）复用它完成 spawn；外部同键重试返回
+		// 当前中间态，避免占位窗口内两条路径各自 spawn 一次。
+		activating := rec.status == chatDelegationQueued && rec.childSessionID == "" && len(rec.dependsOn) > 0
+		if !activating || !fromActivation {
+			// 参数一致性比对（依赖声明同属节点定义，变更视为冲突）。
+			// 激活占位窗口内的外部重试同样守 P1 幂等：同参返回占位中间态，
+			// 异参报冲突，不因窗口绕过冲突判定。
+			if rec.chatSessionID != chatSessionID || rec.role != role || rec.mode != mode ||
+				!stringSliceEqual(rec.dependsOn, dependsOn) {
+				s.mu.Unlock()
+				// Error 文本带机器码（AppError.Error() 形如 [E_...] 文案），MCP
+				// tool_result 仅携带字符串字段，不能依赖单独 code 字段分流。
+				return ChatDelegateResult{Status: chatDelegationFailed, Error: model.NewAppError(
+					model.ErrCodeChatDelegateConflict, "同一 requestId 的委派参数冲突").Error()}
+			}
+			result := delegationResult(rec)
+			s.mu.Unlock()
+			return result
+		}
+	} else {
+		// 登记时增量无环校验：成环零注册、零 spawn、零事件、零槽位占用。
+		if s.dagHasCycleLocked(requestID, dependsOn) {
+			s.mu.Unlock()
+			Logger().Warn("delegate task dependency cycle rejected", "requestId", requestID, "dependsOn", dependsOn)
+			return ChatDelegateResult{Status: chatDelegationFailed, Error: model.NewAppError(
+				model.ErrCodeChatDelegateCycle, "依赖关系成环").Error()}
+		}
+		rec = &chatDelegationRecord{
+			requestID:     requestID,
+			chatSessionID: chatSessionID,
+			role:          role,
+			mode:          mode,
+			task:          p.Task,
+			timeoutMs:     p.TimeoutMs,
+			dependsOn:     dependsOn,
+			status:        chatDelegationQueued,
+			createdAt:     time.Now(),
+		}
+		s.delegations[requestID] = rec
+		s.dagNodes[requestID] = &chatDagNode{
+			requestID:       requestID,
+			dependsOn:       dependsOn,
+			status:          chatDelegationQueued,
+			parentSessionID: chatSessionID,
+		}
+		// 未知/未完成依赖：停留 waiting，不占槽位、不 spawn、不发事件。
+		if len(dependsOn) > 0 && !s.dagDepsSatisfiedLocked(dependsOn) {
+			rec.status = chatDelegationWaiting
+			s.dagNodes[requestID].status = chatDelegationWaiting
+			result := delegationResult(rec)
+			s.mu.Unlock()
+			return result
+		}
 	}
-	s.delegations[requestID] = rec
 
 	// 进程槽位非阻塞获取，与 RunChat 同口径；触顶写 failed 并带明确错误码。
 	select {
@@ -379,6 +543,9 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 		rec.status = chatDelegationFailed
 		rec.errMsg = model.NewAppError(model.ErrCodeChatProcessLimit,
 			fmt.Sprintf("同时活跃的对话/子任务已达上限（%d），请等待其他任务空闲后再委派", chatMaxConcurrent)).Error()
+		if node := s.dagNodes[requestID]; node != nil {
+			node.status = chatDelegationFailed
+		}
 		result := delegationResult(rec)
 		s.mu.Unlock()
 		return result
@@ -427,15 +594,23 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 		}
 		rec.status = chatDelegationFailed
 		rec.errMsg = failErr.Error()
+		if node := s.dagNodes[requestID]; node != nil {
+			node.status = chatDelegationFailed
+		}
 		result := delegationResult(rec)
 		s.mu.Unlock()
 		return result
 	}
 
-	// spawn 成功回填幂等表：子 id / 子轮次 id / running。
+	// spawn 成功回填幂等表与 DAG 节点：子 id / 子轮次 id / running。
 	rec.childSessionID = childID
 	rec.taskID = taskID
 	rec.status = chatDelegationRunning
+	if node := s.dagNodes[requestID]; node != nil {
+		node.childSessionID = childID
+		node.taskID = taskID
+		node.status = chatDelegationRunning
+	}
 	result := delegationResult(rec)
 	s.mu.Unlock()
 
@@ -457,6 +632,9 @@ func (s *ChatService) delegateTask(ctx context.Context, chatSessionID string, p 
 		if cur := s.delegations[requestID]; cur != nil {
 			cur.status = chatDelegationFailed
 			cur.errMsg = err.Error()
+			if node := s.dagNodes[requestID]; node != nil {
+				node.status = chatDelegationFailed
+			}
 		}
 		result = delegationResult(s.delegations[requestID])
 		s.mu.Unlock()
@@ -476,6 +654,11 @@ func (s *ChatService) taskStatus(p ChatDelegateLookupParams) ChatDelegateResult 
 	}
 	taskID := rec.taskID
 	result := delegationResult(rec)
+	if rec.status == chatDelegationWaiting {
+		// 等待方观察面：声明的依赖、尚未 done 的依赖（未知依赖亦计入）与满足标记。
+		result.WaitingDeps = s.dagWaitingDepsLocked(rec.dependsOn)
+		result.DepsSatisfied = len(result.WaitingDeps) == 0
+	}
 	s.mu.Unlock()
 	if taskID != "" {
 		if st := s.GetChatTaskState(taskID); st != nil && st.WorkState != "" {
@@ -511,11 +694,58 @@ func (s *ChatService) taskCancel(p ChatDelegateLookupParams) ChatDelegateResult 
 	s.mu.Lock()
 	if cur := s.delegations[requestID]; cur != nil {
 		cur.status = chatDelegationCancelled
+		// DAG 节点同步终态：下游依赖 cancelled 不满足启动条件，等待方保持 waiting。
+		if node := s.dagNodes[requestID]; node != nil {
+			node.status = chatDelegationCancelled
+		}
 		rec = cur
 	}
 	result := delegationResult(rec)
 	s.mu.Unlock()
+	// 终态广播等待方重新评估（依赖 failed/cancelled 不自动启动、不级联取消兄弟）。
+	s.activateReadyDagNodes()
 	return result
+}
+
+// activateReadyDagNodes 子轮次终态后重新评估所有 waiting DAG 节点：只有直接
+// 依赖全部 done 才切回 queued 占位并复用 delegateTask 的同一 spawn 路径；依赖
+// failed/cancelled 时保持 waiting（独立分支继续）。锁内占位防并发重复激活。
+// 终态回填已出 s.mu，本函数在 s.mu 外读 cwd/settings（二者内部各自持锁）。
+func (s *ChatService) activateReadyDagNodes() {
+	s.mu.Lock()
+	if s.closing {
+		// 关停后不再把 waiting 节点切回可启动；spawn 入口另有同锁检查兜住
+		// 「占位后 CloseAll 置位」的竞速窗口。
+		s.mu.Unlock()
+		return
+	}
+	var ready []*chatDelegationRecord
+	for _, node := range s.dagNodes {
+		if node.status != chatDelegationWaiting || !s.dagDepsSatisfiedLocked(node.dependsOn) {
+			continue
+		}
+		rec := s.delegations[node.requestID]
+		if rec == nil || rec.status != chatDelegationWaiting {
+			continue
+		}
+		rec.status = chatDelegationQueued // 占位：同 requestId 并发重入不再二次 spawn
+		node.status = chatDelegationRunning
+		ready = append(ready, rec)
+	}
+	s.mu.Unlock()
+
+	for _, rec := range ready {
+		// 同 requestId 重入 delegateTask 命中「激活占位」分支，复用 rec 的
+		// task/role/mode/timeoutMs/dependsOn 走既有 spawn + 公告 + 序号出口。
+		_ = s.delegateTaskInternal(context.Background(), rec.chatSessionID, ChatDelegateTaskParams{
+			Task:      rec.task,
+			Role:      rec.role,
+			Mode:      rec.mode,
+			TimeoutMs: rec.timeoutMs,
+			RequestID: rec.requestID,
+			DependsOn: rec.dependsOn,
+		}, true)
+	}
 }
 
 // lookupDelegationLocked 按 requestId 优先、childSessionId 兜底查表（调用方持 s.mu）。
@@ -540,6 +770,7 @@ func delegationResult(rec *chatDelegationRecord) ChatDelegateResult {
 		TaskID:         rec.taskID,
 		ChildSessionID: rec.childSessionID,
 		Status:         rec.status,
+		DependsOn:      rec.dependsOn,
 		ResultRef:      rec.resultRef,
 		Reply:          rec.reply,
 		CostUSD:        rec.costUSD,
@@ -574,7 +805,7 @@ func (s *ChatService) finishDelegationForTurn(rt *chatSessionRuntime, turnID, re
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	terminal := false
 	for _, rec := range s.delegations {
 		if rec.taskID != turnID {
 			continue
@@ -592,9 +823,19 @@ func (s *ChatService) finishDelegationForTurn(rt *chatSessionRuntime, turnID, re
 			rec.reply = reply
 			rec.errMsg = ""
 		}
+		// DAG 节点状态与幂等表同批次跃迁，下游依赖判定只读注册表单点。
+		if node := s.dagNodes[rec.requestID]; node != nil {
+			node.status = rec.status
+		}
 		// 子轮次终态后不再接受该问题的重复应答，清理内存标记防长期驻留。
 		delete(s.answeredQuestions, rt.chatSessionID+":"+turnID+":"+rec.requestID)
-		return
+		terminal = true
+		break
+	}
+	s.mu.Unlock()
+	// 出锁后广播等待方重新评估（激活路径需读 cwd/settings，二者内部持 s.mu）。
+	if terminal {
+		s.activateReadyDagNodes()
 	}
 }
 

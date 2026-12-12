@@ -1,0 +1,9 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "DAG 契约核心来源：§11 emitChatTaskEvent 单点、公告先行与 eventEmitMu→s.mu→emitCurrent 锁序、父子投影成环检测、workState/stopReason 口径、requestId+eventSeq 二维判别、成本不变量与 result 残余风险"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "跨层同步判定：model/App 签名与 wailsjs 三处同步规则、基础类型约束；本任务判定 DAG 入参仅 service 域扩展，不触碰 Wails 生成面，需据此复核"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "新增 E_CHAT_DELEGATE_CYCLE 错误码须三处同步、warning 分流与 slog 日志纪律；事件/错误分流保持 handleError 按 code 处理"}
+{"file": "docs/spec/browser-channel.md", "reason": "复核 applySink 与事件出口：service 事件经既有 EventSink，不新增带事件 service；server/ws.go 零改动，WSHub seq 不参与业务键判别"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 纪律：fixtures.js 引入 test/expect、wails-mock-defaults.js 单一数据源、禁 waitForTimeout/nth(n)、语义锚；若补 DAG mock 场景须守此规范"}
+{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 AI 成本口径：DAG 状态汇聚禁止把子 total_cost_usd 累加进父成本或 Stats.TotalCostUSD"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "实现阶段测试门禁：后端 model/server ≥80%、service ≥76%、util ≥40%，前端 ≥70%；本轮设计阶段仅登记验收口径"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/prd.md", "reason": "Q3 上游决策来源：P2 首批排序、仅契约设计不建调度器、失败传播「独立分支继续」、六条硬边界"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/research/acp-initialize-feasibility.md", "reason": "Q2 可行性结论：无 ACP 协议客户端，静态能力标注单点，真握手延后；DAG 设计不得引入新传输或协议客户端"}

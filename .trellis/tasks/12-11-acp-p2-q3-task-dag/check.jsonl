@@ -1,0 +1,9 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "质量核查的契约真相源：事件出口与锁序、公告先行、父子投影成环拒绝、workState/stopReason、requestId+eventSeq 判别、成本不变量；核查 DAG 设计是否逐条守界"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核查是否误改 model/App 签名与 wailsjs 三处；具名 string 禁区与同步规则复核"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核查 E_CHAT_DELEGATE_CYCLE 是否完成三处同步、warning 分流与 slog 日志；禁降级检查与吞异常"}
+{"file": "docs/spec/browser-channel.md", "reason": "核查 applySink 仅复核、server/ws.go 与 WSHub seq 零改动、事件仍走 EventSink 出口"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核查 E2E 断言语义锚、mock 单一数据源、禁 waitForTimeout/nth(n)、spec 目录与 vitest exclude 一致性"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核查实现阶段四层门禁与前端四指标 ≥70%；本轮设计仅登记"}
+{"file": "docs/spec/test-stability.md", "reason": "核查测试是否引入 mtime/固定端口隐式依赖、是否用全局超时放宽替代显式等待"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/prd.md", "reason": "核查 Q3 设计是否守住 P2 六条硬边界、仅契约设计范围与失败传播已确认口径"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/research/acp-initialize-feasibility.md", "reason": "核查是否误把 MCP server initialize 当作 ACP 握手，是否新增协议客户端违反硬边界"}

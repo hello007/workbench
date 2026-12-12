@@ -23,6 +23,7 @@ export const ErrorCode = Object.freeze({
   ChatProcessLimit: 'E_CHAT_PROCESS_LIMIT', // 同时活跃的对话会话进程已达上限，新会话无法启动（warning；委派槽位触顶复用本码）
   ChatDelegateConflict: 'E_CHAT_DELEGATE_CONFLICT', // 同一 requestId 的委派参数与既有工作冲突（warning）
   ChatDelegateNotFound: 'E_CHAT_DELEGATE_NOT_FOUND', // 按 requestId / childSessionId 查无委派工作（warning，含子会话问题应答失效）
+  ChatDelegateCycle: 'E_CHAT_DELEGATE_CYCLE', // task DAG 的 dependsOn 声明成环，登记即拒绝（warning，修正依赖后可重试）
   // 进程管理域错误码（工具箱·进程管理：端口/关键字查进程 + 停止/强杀），
   // 取值与 model/app_error.go Process 域段一致。
   ProcessEnumFailed: 'E_PROCESS_ENUM_FAILED', // 进程枚举命令执行失败（error）
@@ -120,6 +121,7 @@ const WARNING_CODES = new Set([
   ErrorCode.ChatProcessLimit,
   ErrorCode.ChatDelegateConflict,
   ErrorCode.ChatDelegateNotFound,
+  ErrorCode.ChatDelegateCycle,
   ErrorCode.ChatEmptyPrompt,
   ErrorCode.ProcessEnumTimeout,
   ErrorCode.ProcessNotFound,

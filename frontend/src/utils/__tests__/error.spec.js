@@ -112,18 +112,21 @@ describe('error', () => {
     })
   })
 
-  describe('AI 对话委派错误码登记（ACP P1 阶段 7）', () => {
-    it('E_CHAT_DELEGATE_CONFLICT / E_CHAT_DELEGATE_NOT_FOUND 取值与后端一致', () => {
+  describe('AI 对话委派错误码登记（ACP P1 阶段 7 / P2 Q3 DAG）', () => {
+    it('E_CHAT_DELEGATE_CONFLICT / E_CHAT_DELEGATE_NOT_FOUND / E_CHAT_DELEGATE_CYCLE 取值与后端一致', () => {
       expect(ErrorCode.ChatDelegateConflict).toBe('E_CHAT_DELEGATE_CONFLICT')
       expect(ErrorCode.ChatDelegateNotFound).toBe('E_CHAT_DELEGATE_NOT_FOUND')
+      expect(ErrorCode.ChatDelegateCycle).toBe('E_CHAT_DELEGATE_CYCLE')
     })
 
-    it('两码均为预期拒绝类（进 WARNING_CODES），handleError 走 warning 分流不拼前缀', () => {
+    it('三码均为预期拒绝类（进 WARNING_CODES），handleError 走 warning 分流不拼前缀', () => {
       handleError('委派失败: ', { code: ErrorCode.ChatDelegateConflict, message: '同一 requestId 的委派参数冲突' })
       handleError('委派失败: ', { code: ErrorCode.ChatDelegateNotFound, message: '委派任务不存在' })
-      expect(ElMessage.warning).toHaveBeenCalledTimes(2)
+      handleError('委派失败: ', { code: ErrorCode.ChatDelegateCycle, message: '依赖关系成环' })
+      expect(ElMessage.warning).toHaveBeenCalledTimes(3)
       expect(ElMessage.warning).toHaveBeenNthCalledWith(1, '同一 requestId 的委派参数冲突')
       expect(ElMessage.warning).toHaveBeenNthCalledWith(2, '委派任务不存在')
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(3, '依赖关系成环')
       expect(ElMessage.error).not.toHaveBeenCalled()
     })
   })

@@ -230,6 +230,7 @@ type ChatService struct {
 	subagents         map[string]string                // 子会话运行时投影（childSessionID → parentSessionID），一子一父、禁成环、不落盘
 	delegations       map[string]*chatDelegationRecord // P1 委派幂等表（requestId → 工作记录），纯内存态、不落盘
 	answeredQuestions map[string]bool                  // 子会话问题已答标记（child:task:request → true），纯内存态、防重复应答
+	dagNodes          map[string]*chatDagNode          // P2 task DAG 依赖注册表（requestId → 节点），与 delegations 同键同锁、终态保留供依赖判定
 	eventSeqs         map[string]int                   // per-task 事件业务序号基准（taskID → 已分配最大序号），供状态查询与补发判别
 	eventEmitMu       sync.Mutex                       // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
 	procSem           chan struct{}                    // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
@@ -237,6 +238,9 @@ type ChatService struct {
 	mcpIPCs           map[string]*chatMcpIPCServer     // P1 本地 MCP bridge 回环端点（父会话 id → 端点，懒启动，跨会话不串）
 	// delegationEnabled P1 委派工具面开关：仅生产装配打开；测试默认关闭，
 	// 不启动 IPC 监听（防 goleak 门禁拦截无 close 的存量测试）。
+	// closing 关停标志：CloseAll 持 s.mu 置位，delegateTaskInternal 在同一把锁内
+	// 检查，保证置位后任何路径（含 DAG 激活重入）都穿过不了 spawn 检查点。
+	closing           bool // 关停态，与 s.mu 同锁保护；只增不复位（CloseAll 幂等）
 	delegationEnabled bool
 	// historySvc 与生产 aiFuncSvc.historySvc 指向同一 data 根的 M4 历史服务，
 	// 作为委派路径的可观测依赖：子成本只展示不汇总，委派路径禁止经此入口归档；
@@ -260,6 +264,7 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		approvals:         make(map[string]*chatApproval),
 		subagents:         make(map[string]string),
 		delegations:       make(map[string]*chatDelegationRecord),
+		dagNodes:          make(map[string]*chatDagNode),
 		answeredQuestions: make(map[string]bool),
 		eventSeqs:         make(map[string]int),
 		procSem:           make(chan struct{}, chatMaxConcurrent),
@@ -1547,9 +1552,11 @@ func (s *ChatService) RespondChatSubagentQuestion(childSessionID, requestID, tas
 }
 
 // CloseAll 应用退出时终止全部会话进程并释放执行 ctx（在途轮次与审批由
-// 各 pump 收尾清理）。
+// 各 pump 收尾清理）。持 s.mu 置 closing 后再快照进程表：与 delegateTaskInternal
+// 的 spawn 检查点同锁，置位后新委派/DAG 激活均不再创建子进程，已在册进程照常 Kill。
 func (s *ChatService) CloseAll() {
 	s.mu.Lock()
+	s.closing = true
 	rts := make([]*chatSessionRuntime, 0, len(s.sessions))
 	for _, rt := range s.sessions {
 		rts = append(rts, rt)

@@ -121,7 +121,7 @@ func (b *chatMcpBridge) handle(req mcpRequest) mcpResponse {
 			"tools": []mcpToolDescription{
 				{
 					Name:        chatToolDelegateTask,
-					Description: "委派一个子任务给独立会话执行。task 为任务正文；role 取 general/review/research；mode 取 async(默认)/wait；requestId 为调用方稳定幂等键。",
+					Description: "委派一个子任务给独立会话执行。task 为任务正文；role 取 general/review/research；mode 取 async(默认)/wait；requestId 为调用方稳定幂等键兼 task DAG 节点 ID；dependsOn 为依赖节点 requestId 列表，全部依赖 done 后才启动（成环拒绝，依赖失败保持等待）。",
 					InputSchema: map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -129,7 +129,8 @@ func (b *chatMcpBridge) handle(req mcpRequest) mcpResponse {
 							"role":      map[string]any{"type": "string", "enum": []string{chatDelegateRoleGeneral, chatDelegateRoleReview, chatDelegateRoleResearch}},
 							"mode":      map[string]any{"type": "string", "enum": []string{chatDelegateModeAsync, chatDelegateModeWait}},
 							"timeoutMs": map[string]any{"type": "integer", "description": "wait 模式等待上限，最大 45000"},
-							"requestId": map[string]any{"type": "string", "description": "调用方稳定幂等键"},
+							"requestId": map[string]any{"type": "string", "description": "调用方稳定幂等键，同时作为 task DAG 节点 ID"},
+							"dependsOn": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "依赖节点的 requestId 列表；未知依赖可先声明后注册，依赖全部 done 后自动衔接启动"},
 						},
 						"required": []string{"task"},
 					},
