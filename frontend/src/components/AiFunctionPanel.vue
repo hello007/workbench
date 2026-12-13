@@ -62,27 +62,30 @@
             @click="openFunctionTab(f)"
           >
             <div class="ai-card-head">
-              <el-icon :size="18" class="ai-card-icon"><component :is="iconComp(f.icon)" /></el-icon>
+              <el-icon :size="16" class="ai-card-icon"><component :is="iconComp(f.icon)" /></el-icon>
               <span class="ai-card-name">{{ f.name }}</span>
               <!-- 运行次数角标：仅频次排序模式显示（排序依据可见，关闭时不添视觉噪音） -->
               <span v-if="sortByFrequency && usageCounts[f.id]" class="ai-card-count">{{ usageCounts[f.id] }} 次</span>
-              <el-icon v-if="f.pinned" :size="14" class="ai-card-pin"><Star /></el-icon>
+              <el-icon v-if="f.pinned" :size="13" class="ai-card-pin"><Star /></el-icon>
+              <!-- 引导兜底：把功能命令与工作目录预填到 AI 对话输入框，由用户确认后自行发送。
+                   操作入口常显：入口在标题行右侧绝对定位，不占卡片纵向空间，
+                   常态可见便于直接发现，同时不增加卡片高度。
+                   @click.stop 阻断冒泡，避免同时触发整卡的 openFunctionTab -->
+              <div class="ai-card-actions">
+                <el-button
+                  size="small"
+                  link
+                  type="primary"
+                  data-action="goto-ai-chat"
+                  title="转到 AI 对话运行"
+                  @click.stop="gotoAiChat(f)"
+                >
+                  转到对话
+                </el-button>
+              </div>
             </div>
-            <!-- 长描述展示层两行截断，全文经 title 悬浮可见；正文原样渲染，不改数据 -->
+            <!-- 描述单行截断，全文经 title 悬浮可见；正文原样渲染，不改数据 -->
             <div class="ai-card-desc" :title="f.description">{{ f.description }}</div>
-            <!-- 引导兜底：把功能命令与工作目录预填到 AI 对话输入框，由用户确认后自行发送。
-                 @click.stop 阻断冒泡，避免同时触发整卡的 openFunctionTab -->
-            <div class="ai-card-actions">
-              <el-button
-                size="small"
-                link
-                type="primary"
-                data-action="goto-ai-chat"
-                @click.stop="gotoAiChat(f)"
-              >
-                转到 AI 对话运行
-              </el-button>
-            </div>
           </div>
         </div>
       </div>
@@ -1058,8 +1061,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
-  padding: 10px 12px;
-  margin-bottom: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
   cursor: pointer;
   transition: transform 0.12s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   animation: aiCardEnter 0.3s ease-out backwards;
@@ -1087,8 +1090,8 @@ onBeforeUnmount(() => {
   content: '';
   position: absolute;
   left: 0;
-  top: 10px;
-  bottom: 10px;
+  top: 6px;
+  bottom: 6px;
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--primary-color);
@@ -1110,40 +1113,55 @@ onBeforeUnmount(() => {
 .ai-card-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  /* 右侧预留常显操作入口的宽度，避免名称被按钮遮挡 */
+  padding-right: 58px;
 }
-/* 「应用图标」块：34px 圆角方块，主色淡底 + 图标主色（el-icon 为 inline-flex，直接设宽高即居中） */
+/* 「应用图标」块：26px 圆角方块，主色淡底 + 图标主色（el-icon 为 inline-flex，直接设宽高即居中） */
 .ai-card-icon {
-  width: 34px;
-  height: 34px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: var(--primary-bg);
   color: var(--primary-color, #409eff);
 }
 .ai-card-name {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   font-size: 13px;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ai-card-desc {
   font-size: 12px;
   color: var(--text-tertiary);
-  margin-top: 4px;
-  line-height: 1.6;
-  /* 与图标块右侧文字区对齐（34px 图标 + 10px 间距） */
-  padding-left: 44px;
-  /* 长描述展示层两行截断，完整文本经 title 悬浮可见；正文原样渲染不改数据 */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  margin-top: 3px;
+  line-height: 1.5;
+  /* 与图标块右侧文字区对齐（26px 图标 + 8px 间距） */
+  padding-left: 34px;
+  /* 单行截断，完整文本经 title 悬浮可见；正文原样渲染不改数据 */
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-/* 「转到 AI 对话运行」引导入口：轻量文字按钮右对齐，不占用描述展示区 */
+/* 「转到 AI 对话运行」引导入口：标题行右侧绝对定位，常显便于直接发现；
+   绝对定位不占卡片纵向空间，不增加卡片高度 */
 .ai-card-actions {
+  position: absolute;
+  top: 7px;
+  right: 8px;
   display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
+  align-items: center;
+}
+/* 紧凑文字按钮：覆盖 el-button 默认内边距，保证不撑高卡片 */
+.ai-card-actions :deep(.el-button) {
+  height: 20px;
+  padding: 0;
+  font-size: 12px;
 }
 /* 补答续段输入区：固定在输出区底部，flex-shrink:0 不参与 .task-output 剩余高度分配，
    保持 .ai-main → .el-tab-pane → .task-output 的 flex 高度约束链不破 */
@@ -1344,6 +1362,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .ai-card,
   .ai-card::before,
+  .ai-card-actions,
   .status-running {
     animation: none !important;
     transition: none !important;
