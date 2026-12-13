@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-6.md`
-- **Total Sessions**: 291
-- **Last Active**: 2026-12-13
+- **Total Sessions**: 292
+- **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-6.md` | ~173 | Active |
+| `journal-6.md` | ~207 | Active |
 | `journal-5.md` | ~1975 | Archived |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 292 | 2026-12-14 | ACP 遗留缺陷清扫（DEF-6/7/8/9 + R1 子会话落索引） | `dabf7938`, `50278d3a` | `master` |
 | 291 | 2026-12-13 | ACP P2 阶段整体验收 + 缺陷修复（W1-W6） | `c9082a9a`, `68666d10` | `master` |
 | 290 | 2026-12-13 | 网页地址缓存：目录宽度拖拽 + 卡片视图与详情抽屉 | `be76d49d` | `liuyang/feat/optimize` |
 | 289 | 2026-12-13 | 优化 AI 功能卡片布局密度 | `7dca4023` | `liuyang/feat/optimize` |

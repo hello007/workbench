@@ -171,3 +171,37 @@ P2 验收（12-13-acp-p2）：A 组自动回归 7/7（含四层覆盖率/前端�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 292: ACP 遗留缺陷清扫（DEF-6/7/8/9 + R1 子会话落索引）
+
+**Date**: 2026-12-14
+**Task**: ACP 遗留缺陷清扫（DEF-6/7/8/9 + R1 子会话落索引）
+**Branch**: `master`
+
+### Summary
+
+DEF-6+R1 子会话落索引（ParentID 一举修四：重启投影重建/孙代 cwd/删除级联清理/列表过滤）；DEF-7 done 追加守卫；DEF-8 子来源定型卡只读；DEF-9 restore 重发未决审批（TOCTOU 复核+三档归属回退+前端去重）。code-review 6 发现全修复（2 important：重发 TOCTOU、子审批重载死锁队列头）。门禁全绿：vet/service 234s/coverage service 82.3/前端 3253/E2E 189。spec 八处回写+错误矩阵两行；temp-memory 清账。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dabf7938` | (see git log) |
+| `50278d3a` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
