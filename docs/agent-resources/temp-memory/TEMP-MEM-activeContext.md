@@ -21,10 +21,7 @@
 
 - **[useSessionState 面板白名单缺项]**：`frontend/src/composables/useSessionState.js` 的 `VALID_PANELS` 仅含前 7 个面板，缺 `branchcompare` / `todo` / `prompts`，崩溃恢复时这些面板的 activePanel 被判非法回退 `directory`；建议改为从 `frontend/src/store/sidebarPanels.js` 的 `SIDEBAR_PANELS` 派生（与 11-20-e2e-sidebar-panels 同源方案一致）。
 - **[组件单测硬编码侧边栏名单]**：`ActivityBar.spec.js:132/272/286`、`SettingsPanel.spec.js:810`、`Home.spec.js:1578` 各写一份面板 id 列表（部分仅 9 项，靠 `normalizeSidebarOrder` 补齐形成假通过），存在与 E2E 同类漂移风险；是否改为派生需先决定「字面量断言钉住产品决策」与「同源防漂移」的取舍，并据此决定是否把 `scripts/check-e2e-sidebar-panels.mjs` 扫描面扩展到组件单测。
-- **[ACP 父子投影纯内存，重启后聚合失效]**：`chat_service.go:392` `subagents` 投影无持久化且子会话不落索引，应用重启后 `GetChatSession` 聚合失效——父会话历史的子会话定型消息静默消失、子消息文件成无消费方磁盘残留（删除父会话后子文件同理永不清理）；建议投影持久化（复用委派幂等记录或会话元数据）+ 启动重建，或 spec/注释明示「仅进程内历史」边界（来源 12-13-acp-p2 验收 DEF-6）。
-- **[子轮 done 追加缺选中会话守卫]**：`aiChat.js:552` 追加块无 `result.chatSessionId === selectedChatSessionId` 前置，后台完成的其他会话子回复短暂挂进当前查看会话的消息流（切走切回即消失）；存量缺陷，一行修随下次前端改动落地（来源 12-13-acp-p2 验收 DEF-7）。
-- **[聚合后历史选择题卡片可重点击]**：子会话定型消息（含 `chat-question` 围栏）经聚合回填父会话历史后，已答置灰（内存态）丢失——重载后旧题卡以未答态可点击，点击对已终结子会话发起应答报错或误开新轮；与既有「重启恢复未答可再点」契约部分重叠，建议带 sessionId 的历史消息做已答/只读降级（来源 12-13-acp-p2 验收 DEF-8）。
-- **[孙代委派生产路径疑点待真机核实]**：`delegateTaskInternal:458` 经 `GetChatSession`（读索引）取父 cwd，而子会话不落会话索引——子会话内再委派孙代时 cwd 疑似解析为空、恒报 `E_CHAT_WORKTREE_NOT_GIT_REPO`；P2 验收只验过一层委派，下轮真机验证孙代委派即可证实/证伪（来源 12-13-acp-p2 验收 R1）。
+- **[孙代委派生产路径（原 R1）已修复]**：子会话落会话索引（`ChatSession.ParentID`，2026-12-13 任务 12-13-acp-def-6-7-8-9-r1）后孙代委派经索引可解析父 cwd，不再恒报 `E_CHAT_WORKTREE_NOT_GIT_REPO`；后端断言 `TestDelegateWorktree_GrandchildCwd` 在册，真机孙代委派串联可随下轮复验自然覆盖。
 - **[滞留审批无跨会话 UI 提示]**：审批弹窗按会话隔离调度后（12-13-acp-p2-def-1-4 W6），其他会话的滞留审批用户无感知需切会话处理；后端 `settleApprovals` 链保证有界不永久滞留，若需提示可后续加角标/红点（来源同任务 R2）。
 
 ## 更新时机

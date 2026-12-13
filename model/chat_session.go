@@ -69,15 +69,23 @@ type ChatMessage struct {
 // 消息逐会话存 data/ai_chat/messages/<sessionId>.json，GetChatSession 加载时填充。
 // ClaudeSessionID 为 claude CLI 侧会话 id，下一轮 RunChat 经 --resume 续上下文。
 type ChatSession struct {
-	ID              string        `json:"id"`                        // 唯一标识（主键，chatsession-<unixnano>）
-	DirectoryID     string        `json:"directoryId"`               // 所属工作目录 id（AI 对话侧栏目录项）
-	Title           string        `json:"title"`                     // 会话标题（用户可改，默认「新会话」）
-	Cwd             string        `json:"cwd"`                       // claude 子进程工作目录（侧栏目录项对应路径）
-	ClaudeSessionID string        `json:"claudeSessionId,omitempty"` // claude CLI 会话 id，空表示尚未产生（首轮对话）
-	ContextTokens   int           `json:"contextTokens,omitempty"`   // 最近一轮的上下文 token 总量（input+cache_read+cache_creation，对话状态栏进度条数据源；0=未知）
-	CreatedAt       int64         `json:"createdAt"`                 // 创建时间 unix 毫秒
-	UpdatedAt       int64         `json:"updatedAt"`                 // 最近活跃时间 unix 毫秒（新消息/改标题时刷新，列表按此降序）
-	Messages        []ChatMessage `json:"messages,omitempty"`        // 会话消息（索引文件不落此字段，GetChatSession 单独加载填充）
+	ID              string `json:"id"`                        // 唯一标识（主键，chatsession-<unixnano>）
+	DirectoryID     string `json:"directoryId"`               // 所属工作目录 id（AI 对话侧栏目录项）
+	Title           string `json:"title"`                     // 会话标题（用户可改，默认「新会话」）
+	Cwd             string `json:"cwd"`                       // claude 子进程工作目录（侧栏目录项对应路径）
+	ClaudeSessionID string `json:"claudeSessionId,omitempty"` // claude CLI 会话 id，空表示尚未产生（首轮对话）
+	// ParentID 为父会话 id（DEF-6 子会话落索引）：仅委派产生的子会话条目非空，
+	// 普通会话恒空串。落盘的是「父子关系」这一会话元数据（随 sessions.json 持久化），
+	// 调度态（幂等表/DAG/轮次）仍纯内存不落盘；ChatService 启动时沿本字段重建
+	// subagents 内存投影，孙代委派 cwd 与父会话消息聚合据此恢复。omitempty 保持
+	// 旧 sessions.json 无该键的形态兼容。基础 string 字段，随 models.ts 同步
+	// （parentId?: string）。子会话条目不入前端列表（ListChatSessions 过滤单点），
+	// 删除父会话沿本字段闭包级联摘条目+删子消息文件。
+	ParentID      string        `json:"parentId,omitempty"`      // 父会话 id（委派子会话条目非空；普通会话恒空）
+	ContextTokens int           `json:"contextTokens,omitempty"` // 最近一轮的上下文 token 总量（input+cache_read+cache_creation，对话状态栏进度条数据源；0=未知）
+	CreatedAt     int64         `json:"createdAt"`               // 创建时间 unix 毫秒
+	UpdatedAt     int64         `json:"updatedAt"`               // 最近活跃时间 unix 毫秒（新消息/改标题时刷新，列表按此降序）
+	Messages      []ChatMessage `json:"messages,omitempty"`      // 会话消息（索引文件不落此字段，GetChatSession 单独加载填充）
 }
 
 // ChatTaskState 对话任务当前状态（GetChatTaskState 拉取，前端恢复展示用）。

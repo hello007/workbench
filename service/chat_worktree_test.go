@@ -689,6 +689,85 @@ func TestDelegateWorktree_GateUnchangedInWorktree(t *testing.T) {
 	}
 }
 
+// TestDelegateWorktree_GrandchildCwd R1（DEF-6 修复验证）：子会话已落索引
+// （Cwd=独占 worktree 随 sessions.json 持久化）时，子会话内委派孙代 cwd 经
+// GetChatSession(子) 正确解析、孙代独占 worktree 创建成功——修复前子会话不落
+// 索引导致孙代 cwd 空、worktreeManager.Create 报 E_CHAT_WORKTREE_NOT_GIT_REPO。
+// 父仓刻意用短名临时目录（os.MkdirTemp + Cleanup 删树，非 t.TempDir()）：本用例
+// 真实构造「嵌套 worktree 内再嵌套」三层 git 链，Windows git 对超长路径报
+// fatal: '$GIT_DIR' too big（TestXxx TempDir 前缀随用例名变长，临界越限偶发），
+// 短前缀把路径拉离该 git 自身限制——被验证对象是 cwd 解析与索引落盘，不是
+// git 的路径上限。
+func TestDelegateWorktree_GrandchildCwd(t *testing.T) {
+	repo, err := os.MkdirTemp("", "wtgc-")
+	if err != nil {
+		t.Fatalf("创建短路径临时仓失败: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	testutil.RunGit(t, repo, "init")
+	testutil.RunGit(t, repo, "config", "user.email", "test@test.com")
+	testutil.RunGit(t, repo, "config", "user.name", "test")
+	testutil.WriteFile(t, filepath.Join(repo, "base.txt"), "baseline\n")
+	testutil.RunGit(t, repo, "add", "base.txt")
+	testutil.RunGit(t, repo, "commit", "-m", "baseline")
+
+	svc, _ := newChatSvcForTest(t)
+	svc.setWorktreeManager(newGitChatWorktreeManager())
+	fakes := wireFakeFactory(svc, func() *fakeChatProcess {
+		f, _ := newFakeBlocking("")
+		return f
+	})
+	defer svc.CloseAll()
+	parent, err := svc.CreateChatSession("dir", "父会话", repo)
+	if err != nil {
+		t.Fatalf("创建父会话失败: %v", err)
+	}
+
+	child := svc.delegateTask(context.Background(), parent.ID, ChatDelegateTaskParams{
+		Task: "子任务", RequestID: "req-r1-child",
+	})
+	if child.Status != chatDelegationRunning || child.ChildSessionID == "" {
+		t.Fatalf("子委派应成功: %+v", child)
+	}
+	// 子会话已落索引：GetChatSession(子) 可读，ParentID/Cwd 形态正确。
+	childSess, err := svc.GetChatSession(child.ChildSessionID)
+	if err != nil {
+		t.Fatalf("子会话应已落索引可读: %v", err)
+	}
+	if childSess.ParentID != parent.ID {
+		t.Fatalf("子会话 parentId 应为父会话 id: got %q want %q", childSess.ParentID, parent.ID)
+	}
+	childWt := (*fakes)[0].gotDir
+	if childSess.Cwd != childWt {
+		t.Fatalf("子会话索引 Cwd 应为独占 worktree: got %q want %q", childSess.Cwd, childWt)
+	}
+
+	// 真实链路同构：子会话进程内 MCP 再委派（chatSessionID=子 id）走同一
+	// delegateTask 路径；孙代独占 worktree 建在子 worktree 内（真实 git 嵌套）。
+	gc := svc.delegateTask(context.Background(), child.ChildSessionID, ChatDelegateTaskParams{
+		Task: "孙代任务", RequestID: "req-r1-grandchild",
+	})
+	if gc.Status != chatDelegationRunning || gc.ChildSessionID == "" {
+		t.Fatalf("孙代委派应成功（修复前 cwd 空报 E_CHAT_WORKTREE_NOT_GIT_REPO）: %+v", gc)
+	}
+	gcWt := (*fakes)[1].gotDir
+	wantGcWt := filepath.Join(childWt, chatWorktreeDirName, gc.ChildSessionID)
+	if gcWt != wantGcWt {
+		t.Fatalf("孙代 cwd 应为子 worktree 内独占目录: got %q want %q", gcWt, wantGcWt)
+	}
+	if _, err := os.Stat(gcWt); err != nil {
+		t.Fatalf("孙代 worktree 应已创建: %v", err)
+	}
+	// 孙代条目同样落索引：ParentID=子 id，三层链（父→子→孙）全部可读。
+	gcSess, err := svc.GetChatSession(gc.ChildSessionID)
+	if err != nil {
+		t.Fatalf("孙代应已落索引可读: %v", err)
+	}
+	if gcSess.ParentID != child.ChildSessionID {
+		t.Fatalf("孙代 parentId 应为子会话 id: got %q want %q", gcSess.ParentID, child.ChildSessionID)
+	}
+}
+
 // TestDeleteChatSession_CascadeKillsChildSessions 父会话删除级联回收（DEF-4）：
 // 删除父会话后，直接子会话与孙代子会话进程全部被 Kill（防在途子会话成孤儿），
 // 子/孙 worktree 经既有 pump 收尾链（sessionProcessExit → removeChatWorktree）

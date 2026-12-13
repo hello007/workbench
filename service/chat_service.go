@@ -280,7 +280,73 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		scanInterval:      chatIdleScanInterval,
 	}
 	s.SetEventSink(NewWailsEventSink(ctx))
+	s.restoreSubagentProjectionFromIndex()
 	return s
+}
+
+// restoreSubagentProjectionFromIndex 启动重建（DEF-6 子会话落索引）：沿 sessions.json
+// 的 ParentID 重建 subagents 内存投影（child→parent）。落盘的只是「父子关系」这一
+// 会话元数据（随索引持久化属既有语义），调度态（幂等表/DAG/轮次投影）仍纯内存
+// 不落盘——本函数不重建任何运行时表。
+// 语义：
+//   - 幂等且不覆盖内存已有映射（运行时公告 planSubagentAnnouncementLocked 优先）；
+//   - ParentID 链可能被历史数据污染：parent 不在索引、parent==child、链成环的
+//     条目只 Warn 跳过（不注册、不崩溃、visited 防环不死循环）；
+//   - 仅构造路径调用（单线程，无并发窗口）。
+func (s *ChatService) restoreSubagentProjectionFromIndex() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx, err := s.loadIndex()
+	if err != nil {
+		// loadIndex 对损坏文件已内部备份留底并降级空索引 + Warn；此处 err 仅为
+		// 读失败等异常，投影维持空表（与索引降级口径一致，不阻塞服务启动）。
+		Logger().Warn("restore subagent projection failed", "err", err)
+		return
+	}
+	byID := make(map[string]*model.ChatSession, len(idx.Sessions))
+	for _, sess := range idx.Sessions {
+		if sess != nil && sess.ID != "" {
+			byID[sess.ID] = sess
+		}
+	}
+	for _, sess := range idx.Sessions {
+		if sess == nil || sess.ID == "" || sess.ParentID == "" {
+			continue
+		}
+		if _, exists := s.subagents[sess.ID]; exists {
+			continue // 幂等：内存已有映射（运行时公告）优先，不覆盖
+		}
+		parent := sess.ParentID
+		if parent == sess.ID {
+			Logger().Warn("chat session parentId self-cycle skipped", "session", sess.ID)
+			continue
+		}
+		if byID[parent] == nil {
+			Logger().Warn("chat session parentId missing parent skipped", "session", sess.ID, "parent", parent)
+			continue
+		}
+		// 沿 ParentID 链向上 visited 防环：链上成环（含经本条目回环）时本条目
+		// 与其后代一并跳过，防污染投影破坏下游公告/级联语义。
+		visited := map[string]bool{sess.ID: true}
+		polluted := false
+		for cur := parent; cur != ""; {
+			if visited[cur] {
+				polluted = true
+				break
+			}
+			visited[cur] = true
+			next := byID[cur]
+			if next == nil {
+				break // 链上父节点缺失：链到此终止，不成环
+			}
+			cur = next.ParentID
+		}
+		if polluted {
+			Logger().Warn("chat session parentId chain cycle skipped", "session", sess.ID, "parent", parent)
+			continue
+		}
+		s.subagents[sess.ID] = parent
+	}
 }
 
 // setProcessFactory 注入进程工厂（测试用，生产走构造默认值）。
@@ -700,6 +766,75 @@ func (s *ChatService) CreateChatSession(directoryID, title, cwd string) (*model.
 	return sess, nil
 }
 
+// appendSessionIndexEntryLocked 把一条会话元数据追加进索引并落盘（DEF-6 委派子会话
+// 落索引的写入单点；调用方持 s.mu，与 CreateChatSession 同一持锁形态——loadIndex/
+// saveIndex 自身不取锁，持锁契约由调用方保证）。
+func (s *ChatService) appendSessionIndexEntryLocked(sess *model.ChatSession) error {
+	idx, err := s.loadIndex()
+	if err != nil {
+		return err
+	}
+	idx.Sessions = append(idx.Sessions, sess)
+	return s.saveIndex(idx)
+}
+
+// removeSessionIndexEntriesLocked 从索引摘除指定会话条目并落盘（调用方持 s.mu）。
+// 幂等：无命中不落盘。返回是否发生摘除与落盘错误（摘除发生但落盘失败时调用方
+// 须自行定级——内存态不受影响，重启后残留条目按既有降级路径处理）。
+func (s *ChatService) removeSessionIndexEntriesLocked(ids map[string]bool) (bool, error) {
+	idx, err := s.loadIndex()
+	if err != nil {
+		return false, err
+	}
+	kept := idx.Sessions[:0]
+	removed := false
+	for _, sess := range idx.Sessions {
+		if sess != nil && ids[sess.ID] {
+			removed = true
+			continue
+		}
+		kept = append(kept, sess)
+	}
+	if !removed {
+		return false, nil
+	}
+	idx.Sessions = kept
+	if err := s.saveIndex(idx); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+// chatIndexDescendantIDsLocked 沿索引 ParentID 闭包收集以 sessionID 为祖先的后代
+// 会话 id（不含自身；调用方持 s.mu）。与内存投影 subagentDescendantIDsLocked 同源
+// 语义的不动点遍历：ParentID 链被历史数据污染成环时条目只标记一次，迭代收敛
+// 不死循环。返回按 id 字典序升序（与投影闭包同口径的确定序）。
+func chatIndexDescendantIDsLocked(idx *chatSessionIndex, sessionID string) []string {
+	descendants := map[string]bool{sessionID: true}
+	for {
+		changed := false
+		for _, sess := range idx.Sessions {
+			if sess == nil || sess.ID == "" || descendants[sess.ID] ||
+				sess.ParentID == "" || !descendants[sess.ParentID] {
+				continue
+			}
+			descendants[sess.ID] = true
+			changed = true
+		}
+		if !changed {
+			break
+		}
+	}
+	ids := make([]string, 0, len(descendants))
+	for id := range descendants {
+		if id != sessionID {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 // ListChatSessions 列出指定目录的会话（按最近活跃降序）。
 // directoryID 为空返回全部目录的会话。返回项不含消息（轻量列表，
 // 消息经 GetChatSession 按需加载）。
@@ -713,6 +848,11 @@ func (s *ChatService) ListChatSessions(directoryID string) ([]*model.ChatSession
 	var list []*model.ChatSession
 	for _, sess := range idx.Sessions {
 		if sess == nil {
+			continue
+		}
+		// DEF-6：子会话（parentId 非空）不入前端列表——会话列表/统计口径的
+		// 过滤单点，子会话只经 GetChatSession 父会话聚合面呈现。
+		if sess.ParentID != "" {
 			continue
 		}
 		if directoryID != "" && sess.DirectoryID != directoryID {
@@ -778,10 +918,21 @@ func (s *ChatService) DeleteChatSession(sessionID string) error {
 		return err
 	}
 	found := false
+	// DEF-6 持久化级联：沿索引 ParentID 闭包收集全部后代条目 id（与内存投影
+	// subagentDescendantIDsLocked 同源语义），与被删会话条目一并摘除——若只删父
+	// 条目，重启后 restoreSubagentProjectionFromIndex 会沿残留子条目重建指向已删
+	// 父会话的幽灵投影（删条目后重启不再重建投影，双向一致）。
+	indexDescendants := chatIndexDescendantIDsLocked(idx, sessionID)
+	removed := map[string]bool{sessionID: true}
+	for _, id := range indexDescendants {
+		removed[id] = true
+	}
 	kept := idx.Sessions[:0]
 	for _, sess := range idx.Sessions {
-		if sess != nil && sess.ID == sessionID {
-			found = true
+		if sess != nil && removed[sess.ID] {
+			if sess.ID == sessionID {
+				found = true
+			}
 			continue
 		}
 		kept = append(kept, sess)
@@ -813,9 +964,13 @@ func (s *ChatService) DeleteChatSession(sessionID string) error {
 	for _, childRt := range childRts {
 		s.killSession(childRt, "父会话删除级联")
 	}
-	// 消息文件删除失败仅记录（索引已删，残留文件无消费方，下次同 id 概率趋零）
-	if err := os.Remove(s.messagesFilePath(sessionID)); err != nil && !os.IsNotExist(err) {
-		Logger().Warn("delete chat messages file failed", "session", sessionID, "err", err)
+	// 消息文件删除失败仅记录（索引已删，残留文件无消费方，下次同 id 概率趋零）。
+	// DEF-6：子会话消息文件随持久化级联一并删除（缺失跳过、失败仅 Warn，与父文件
+	// 同一降级口径）。
+	for _, id := range append([]string{sessionID}, indexDescendants...) {
+		if err := os.Remove(s.messagesFilePath(id)); err != nil && !os.IsNotExist(err) {
+			Logger().Warn("delete chat messages file failed", "session", id, "err", err)
+		}
 	}
 	return nil
 }
@@ -1530,6 +1685,19 @@ func (s *ChatService) GetChatTaskState(taskID string) *model.ChatTaskState {
 // ListChatActiveTasks 列出会话全部在途轮次（排队+执行中，按开始时间升序），
 // 前端面板切回时恢复任务态用（持续会话下同一会话可有多条在途轮次，
 // 单任务查询 GetChatTaskState 不再够用）。chatSessionID 为空返回全部会话。
+// DEF-9 恢复副作用：返回前把该范围的在册未决审批逐条重发 chat-approval:request
+// 事件（经既有事件出口，载荷形态与 registerApproval 首次注册完全一致），使前端
+// approvalQueue 重建、弹窗走既有 W6 调度。范围口径：空 id=全部；非空=该会话
+// 及其子会话审批（审批发起会话 chatSessionID / 来源会话 sourceSessionID 双维度
+// 判定 + subagents 投影后代闭包，与前端子审批按父视图展示的投影口径一致）。
+// 语义约束：
+//   - 本方法是恢复专用入口（前端 restoreChatTaskState 调用），重复调用会重复
+//     重发——前端按 requestId 去重兜底（DEF-9 前端段）；
+//   - 只重发 s.approvals 在册条目：审批表即未决集，轮次已收尾/进程已退出的
+//     审批已被 settleApprovals 摘除，不存在「重发陈旧审批」；快照后逐条重持
+//     s.mu 复核仍在册才发射（复核-发射间隙的残余窗口由前端已失效降级兜底）；
+//   - 重发顺序按 requestID 字典序（首次注册为事件到达自然序，恢复重发无时间
+//     基准，取确定序保证前端队列可复现）。
 func (s *ChatService) ListChatActiveTasks(chatSessionID string) []model.ChatTaskState {
 	s.mu.Lock()
 	list := make([]*chatTurnRuntime, 0, len(s.turns))
@@ -1547,6 +1715,25 @@ func (s *ChatService) ListChatActiveTasks(chatSessionID string) []model.ChatTask
 		}
 		list = append(list, turn)
 	}
+	// DEF-9：审批恢复快照锁内取定（与轮次过滤同一锁窗口）；后代闭包一次算定，
+	// 避免逐审批重复遍历投影。
+	var pending []*chatApproval
+	if chatSessionID == "" {
+		for _, ap := range s.approvals {
+			pending = append(pending, ap)
+		}
+	} else {
+		scope := map[string]bool{chatSessionID: true}
+		for _, desc := range s.subagentDescendantIDsLocked(chatSessionID) {
+			scope[desc] = true
+		}
+		for _, ap := range s.approvals {
+			if scope[ap.chatSessionID] || ap.sourceSessionID == chatSessionID {
+				pending = append(pending, ap)
+			}
+		}
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].requestID < pending[j].requestID })
 	s.mu.Unlock()
 	out := make([]model.ChatTaskState, 0, len(list))
 	for _, turn := range list {
@@ -1561,6 +1748,30 @@ func (s *ChatService) ListChatActiveTasks(chatSessionID string) []model.ChatTask
 				out[i], out[j] = out[j], out[i]
 			}
 		}
+	}
+	// 出锁后逐条重发（与 registerApproval 同一事件出口与载荷形态）。每条重发前
+	// 重持 s.mu 复核审批仍在册（TOCTOU 复核）：快照取定与重发之间隔着
+	// GetChatTaskState 的锁窗口，settleApprovals/respondChatApproval 可在间隙摘除
+	// 审批并先发 chat-approval:cancelled——复核通过才发射，避免已终结审批经重发
+	// 复活（前端去重不命中：cancelled 已撤队列项）。复核与 emit 之间仍余极小窗口
+	//（摘除方在自身出锁后才广播 cancelled，两者发射序无全局仲裁），该残余窗口由
+	// 前端「已失效审批应答静默降级」兜底，不在输出侧消除。
+	for _, ap := range pending {
+		s.mu.Lock()
+		_, alive := s.approvals[ap.requestID]
+		s.mu.Unlock()
+		if !alive {
+			continue
+		}
+		s.emitCurrent("chat-approval:request", model.ChatApprovalRequest{
+			RequestID:       ap.requestID,
+			ChatSessionID:   ap.chatSessionID,
+			TaskID:          ap.turnID,
+			ToolName:        ap.toolName,
+			Input:           ap.input,
+			Description:     ap.description,
+			SourceSessionID: ap.sourceSessionID,
+		})
 	}
 	return out
 }

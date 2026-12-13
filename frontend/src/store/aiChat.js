@@ -556,9 +556,15 @@ export const useAiChatStore = defineStore('aiChat', () => {
       await selectChatSession(sessionId)
     }
     // 子会话提问卡片回填父会话消息流：子轮次 done 后流式气泡被摘除，但提问
-    // 卡片须留在父会话视图供用户继续作答（P0 子会话投影纯内存，不落盘，
-    // 切会话重载后消失符合既有边界）。
-    if (result?.sessionId && result?.reply && result.sessionId !== result.chatSessionId) {
+    // 卡片须留在父会话视图供用户继续作答。仅回填当前选中会话（DEF-7）：后台
+    // 完成的其他会话子轮次不得挂进当前查看会话的消息流，其定型消息由后端
+    // 读取面聚合在该会话载入时带回。W5 聚合后切会话/重启重载均经 GetChatSession
+    // 带回带 sessionId 的定型子消息——本补挂仅为当前会话视图的即时兜底，
+    // 重载后的子会话定型提问卡由面板只读门栏降级（DEF-8，已答置灰为内存态）。
+    if (
+      result?.sessionId && result?.reply && result.sessionId !== result.chatSessionId &&
+      (!result.chatSessionId || result.chatSessionId === selectedChatSessionId.value)
+    ) {
       // 判重（DEF-5 聚合去重）：上方 selectChatSession 重载经后端读取面聚合
       // （ChatMessage.SessionID 来源标记）可能已带回该子定型消息，落盘面时序为
       // 「先落盘回复再发 done」——重载结果必然包含刚落盘的子消息。无条件追加会

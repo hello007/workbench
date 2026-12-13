@@ -969,6 +969,17 @@ const renderMsgMarkdown = (msg) => {
     aiChatStore.isChatQuestionAnswered(childId || aiChatStore.selectedChatSessionId, msg.taskId, msg.requestId || '')
   ) {
     out = out.replace(/class="chat-question"/g, 'class="chat-question chat-question-answered"')
+  } else if (childId && !msg.streaming) {
+    // 子会话来源定型卡只读（DEF-8）：子会话轮次已终态，应答无处投递（对已终结
+    // 子会话发起应答报「发送失效」或误开新轮）。已答 map 为内存态，重载后的
+    // 定型卡不命中置灰分支，改整体只读降级：禁点样式 + 说明文案，点击由
+    // onChatQuestionClick 兜底拦截（无 CSS 环境/编程触发双保险）。在途流式
+    // 子消息（msg.streaming）不降级——轮次还活着，卡片保持可交互。
+    out = out.replace(/class="chat-question"/g, 'class="chat-question chat-question-read-only"')
+    out = out.replaceAll(
+      '<div class="chat-question-actions">',
+      '<div class="chat-question-readonly-note">子会话已结束，不可再回答</div><div class="chat-question-actions">'
+    )
   }
   // 无 cwd 会话：代码块「在终端执行」按钮置灰 + tooltip 改为「当前会话无工作目录」
   // 说明（PRD R3；注入形态固定，字符串替换即精准定位；点击 handler 内仍有 cwd
@@ -987,6 +998,9 @@ const renderMsgMarkdown = (msg) => {
 const onChatQuestionClick = (event) => {
   const card = event.target.closest('.chat-question')
   if (!card) return false
+  // 子会话来源定型卡只读（DEF-8）：样式层 pointer-events 已断交互，此处兜底拦截，
+  // 点击零应答调用（不选中选项、不提交、不改卡片状态）
+  if (card.classList.contains('chat-question-read-only')) return true
 
   const option = event.target.closest('.chat-question-option')
   if (option && !card.classList.contains('chat-question-answered')) {
@@ -1588,12 +1602,25 @@ let displayedApprovalReq = null
 // 审批请求的展示归属会话：子会话审批载荷的 chatSessionId 为子会话 id，而子会话
 // 无独立会话入口（不可选中），经 subagentSessions 投影映射到父会话视图——公告恒
 // 先于子事件（emitChatTaskEvent 单点批次），请求到达前投影已填充；普通会话审批
-// chatSessionId 即自身。
-const approvalDisplaySession = (req) =>
-  aiChatStore.subagentSessions[req?.chatSessionId] || req?.chatSessionId || ''
+// chatSessionId 即自身。回退映射：subagentSessions 为运行时投影，webview 刷新后
+// 为空（历史公告事件不重放），此时从 chatTasks 在途轮次反查（restoreChatTaskState
+// 已按后端二维身份重建 sessionId=真实子 id / chatSessionId=父 id），两者皆未命中
+// 才回落裸 id（普通会话语义）。
+const approvalDisplaySession = (req) => {
+  const session = req?.chatSessionId || ''
+  if (aiChatStore.subagentSessions[session]) return aiChatStore.subagentSessions[session]
+  const task = Object.values(aiChatStore.chatTasks).find(t => t.sessionId === session)
+  return task?.chatSessionId || session
+}
 
 const onApprovalRequest = (req) => {
   if (!req?.requestId) return
+  // requestId 去重（DEF-9 配套）：后端恢复链（ListChatActiveTasks 副作用）会重发
+  // 未决审批事件，与实时注册（can_use_tool 首发或 WS resume 补发）可能重叠——
+  // 已在队列或正在展示中的请求直接跳过，防同审批重复弹窗。已应答请求不在
+  // 去重范围（应答收尾即出队，后端也不会对已应答审批重发）。
+  if (req.requestId === displayedApprovalReq?.requestId) return
+  if (approvalQueue.value.some(r => r.requestId === req.requestId)) return
   approvalQueue.value = [...approvalQueue.value, req]
   processApprovalQueue()
 }
@@ -2439,6 +2466,21 @@ watch(() => uiStore.activePanel, (panel) => {
   border-color: var(--border-color);
   background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   color: var(--text-primary);
+}
+/* 子会话来源定型卡只读（DEF-8）：子会话已终态，整体弱化且选项/提交断交互
+   （点击另有 onChatQuestionClick 兜底拦截），说明文案告知不可再回答 */
+.chat-msg-md :deep(.chat-question-read-only) {
+  opacity: 0.68;
+}
+.chat-msg-md :deep(.chat-question-read-only .chat-question-option),
+.chat-msg-md :deep(.chat-question-read-only .chat-question-submit) {
+  pointer-events: none;
+  cursor: not-allowed;
+}
+.chat-msg-md :deep(.chat-question-readonly-note) {
+  margin-top: 0.5em;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 /* 输入区 */

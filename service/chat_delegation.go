@@ -397,6 +397,28 @@ func newChatDelegateSessionID() string {
 	return fmt.Sprintf("chatsession-delegate-%d-%d", time.Now().UnixNano(), chatTaskIDSeq.Add(1))
 }
 
+// chatDelegateChildSummaryRunes 子会话索引标题中任务摘要的最大 rune 数
+// （中英文同按 rune 计，超长截断加省略号，防长任务把标题撑爆列表列宽）。
+const chatDelegateChildSummaryRunes = 40
+
+// chatDelegateChildSessionTitle 构造子会话索引条目标题：「父标题 · 任务摘要」。
+// 摘要取任务正文修剪空白后的前 chatDelegateChildSummaryRunes 个 rune，超长以
+// 省略号结尾；空白任务正文摘要用「子任务」兜底；父标题为空（父会话查无的
+// 兼容路径）时仅返回摘要。可读性优先，无唯一性约束（id 才是主键）。
+func chatDelegateChildSessionTitle(parentTitle, task string) string {
+	summary := strings.TrimSpace(task)
+	if summary == "" {
+		summary = "子任务"
+	}
+	if runes := []rune(summary); len(runes) > chatDelegateChildSummaryRunes {
+		summary = string(runes[:chatDelegateChildSummaryRunes]) + "…"
+	}
+	if strings.TrimSpace(parentTitle) == "" {
+		return summary
+	}
+	return parentTitle + " · " + summary
+}
+
 // chatDelegateRolePrompt 角色指令（子任务只收任务 prompt + 角色，不复制父历史）。
 // general 无前缀（原样任务正文），其余角色加一句自解释的角色约束。
 func chatDelegateRolePrompt(role string) string {
@@ -454,9 +476,14 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 
 	// 父会话元数据与执行配置在 s.mu 外读（二者内部各自持锁）；父会话查无时
 	// cwd 留空（bridge 注入的父 id 正常路径恒存在，兼容未建会话的直接调用）。
+	// DEF-6：同时快照父会话 DirectoryID/Title，供 spawn 成功后子会话索引条目
+	// 落盘（子会话继承父目录归属，标题带父标题前缀）。
 	cwd := ""
+	parentDirectoryID, parentTitle := "", ""
 	if sess, err := s.GetChatSession(chatSessionID); err == nil && sess != nil {
 		cwd = sess.Cwd
+		parentDirectoryID = sess.DirectoryID
+		parentTitle = sess.Title
 	}
 	settings := s.GetChatSettings()
 
@@ -607,6 +634,12 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 		rt.semRelease.Do(func() { <-s.procSem })
 		// P2 Q1：创建成功但 spawn 失败，出锁回收独占目录（幂等，失败仅 Warn）。
 		rt.worktreePath = ""
+		// DEF-6 防御性对称摘除：当前索引插入点在 spawn 成功之后，本路径正常
+		// 无条目可摘；保留幂等摘除兜底（防未来插入点前移或并发窗口残留孤儿
+		// 子条目），摘除失败仅 Warn 不改失败返回。
+		if _, rmErr := s.removeSessionIndexEntriesLocked(map[string]bool{childID: true}); rmErr != nil {
+			Logger().Warn("rollback child session index entry failed", "child", childID, "err", rmErr)
+		}
 		failErr := resolveErr
 		if failErr == nil {
 			failErr = fmt.Errorf("启动子会话进程失败: %w", spawnErr)
@@ -630,6 +663,26 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 		node.childSessionID = childID
 		node.taskID = taskID
 		node.status = chatDelegationRunning
+	}
+	// DEF-6 子会话落索引：子会话元数据（含 ParentID 父子关系）随 sessions.json
+	// 持久化，启动重建投影/孙代 cwd 解析/删除级联清理三链路据此恢复。落盘的是
+	// 会话元数据，不是调度态——幂等表/DAG/轮次仍纯内存不落盘。持锁形态与
+	// CreateChatSession 一致（loadIndex/saveIndex 均在 s.mu 内）。落盘失败不回滚
+	// spawn（子进程已在跑）：仅 Warn——子会话退化回落索引前行为（重启后无聚合/
+	// 无孙代 cwd 解析），运行期投影（announceSubagent）不受影响。
+	now := time.Now()
+	childSess := &model.ChatSession{
+		ID:          childID,
+		DirectoryID: parentDirectoryID,
+		Title:       chatDelegateChildSessionTitle(parentTitle, p.Task),
+		Cwd:         worktreePath,
+		ParentID:    chatSessionID,
+		CreatedAt:   now.UnixMilli(),
+		UpdatedAt:   now.UnixMilli(),
+	}
+	if err := s.appendSessionIndexEntryLocked(childSess); err != nil {
+		Logger().Warn("persist child session index entry failed",
+			"child", childID, "parent", chatSessionID, "err", err)
 	}
 	result := delegationResult(rec)
 	s.mu.Unlock()

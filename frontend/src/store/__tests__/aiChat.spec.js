@@ -868,6 +868,41 @@ describe('aiChat store', () => {
     expect(store.chatMessages.filter(m => m.sessionId === 'child-fb')).toHaveLength(1)
   })
 
+  it('DEF-7 追加守卫：非选中会话的子轮 done 不挂进当前会话消息流', async () => {
+    const store = await setupWithDirectory()
+    await store.selectChatSession('chatsession-new')
+    const before = store.chatMessages.length
+
+    // 后台父会话（chatsession-old）的子轮 done：父会话非当前选中 → 追加直接丢弃
+    //（不补挂、不污染当前视图；该会话的定型子消息由其自身载入时的读取面聚合带回）
+    store.onChatTaskQueued({
+      taskId: 'bg-child-task', chatSessionId: 'chatsession-old', sessionId: 'bg-child',
+      requestId: 'req-bg', workState: 'waiting', eventSeq: 1
+    })
+    const accepted = await store.handleChatTaskDone({
+      taskId: 'bg-child-task', chatSessionId: 'chatsession-old', sessionId: 'bg-child',
+      requestId: 'req-bg', reply: '后台子回复', costUsd: 0.5
+    })
+    expect(accepted).toBe(true)
+    expect(store.chatMessages.length).toBe(before)
+    expect(store.chatMessages.some(m => m.sessionId === 'bg-child')).toBe(false)
+    expect(store.chatMessages.some(m => m.taskId === 'bg-child-task')).toBe(false)
+
+    // 当前选中会话照常补挂（守卫不误伤，与 DEF-5 判重链共存）
+    store.onChatTaskQueued({
+      taskId: 'cur-child-task', chatSessionId: 'chatsession-new', sessionId: 'cur-child',
+      requestId: 'req-cur', workState: 'waiting', eventSeq: 1
+    })
+    GetChatSession.mockResolvedValueOnce({ id: 'chatsession-new', title: '父会话', messages: [] })
+    await store.handleChatTaskDone({
+      taskId: 'cur-child-task', chatSessionId: 'chatsession-new', sessionId: 'cur-child',
+      requestId: 'req-cur', reply: '当前会话子回复'
+    })
+    const appended = store.chatMessages.filter(m => m.sessionId === 'cur-child')
+    expect(appended).toHaveLength(1)
+    expect(appended[0].content).toBe('当前会话子回复')
+  })
+
   it('unknown 占位不算在途：新提交轮次置 running 而非 queued', async () => {
     const store = await setupWithDirectory()
     await store.runChat('hi')

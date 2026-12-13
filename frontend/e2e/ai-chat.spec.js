@@ -631,23 +631,26 @@ test.describe('AI 对话工作台', () => {
       }
     })
 
-    test('子问题卡片带来源锚，点选后按子会话路由应答而非 runChat', async ({ page }) => {
+    test('子问题卡片带来源锚，流式窗口内点选后按子会话路由应答而非 runChat', async ({ page }) => {
       await openDelegateChat(page)
       await page.getByPlaceholder('输入需求').fill('委派确认部署')
       await page.locator('.chat-send-btn').click()
 
+      // P3 后定型子卡只读（见下条用例），点选交互须在流式窗口内完成（子 done
+      // 延迟 2000ms）：应答调用同步派发，不受随后 done 定型重绘影响。
       const card = page.locator('.chat-question[data-source-session-id="child-e2e-1"]')
       await expect(card).toBeVisible()
-      // 等待父/子轮次全部定型再交互：done 会重载会话并重绘消息区，
-      // 若在重载窗口内点选，选中态会被随后的 v-html 重渲染覆盖。
-      await expect(page.locator('.chat-msg-bubble.is-streaming')).toHaveCount(0)
-      await expect(page.locator('.chat-input-status')).toHaveCount(0)
+      // 窗口钉住：卡片须仍处流式非只读态才可点选——定型重绘若先到，本断言超时
+      // 即红且语义明确，不落成点选后零应答的间接失败。
+      await expect(card).not.toHaveClass(/chat-question-read-only/)
       const submit = card.locator('.chat-question-submit')
       await expect(submit).toBeDisabled()
       await card.locator('.chat-question-option', { hasText: '容器化' }).click()
       await expect(submit).toBeEnabled()
       await submit.click()
 
+      // 子轮 done 定型后：回填定型子卡经已答 map 命中置灰（answered 优先于只读降级）
+      await expect(page.locator('.chat-msg-bubble.is-streaming')).toHaveCount(0)
       await expect
         .poll(() => getWailsCalls(page, 'RespondChatSubagentQuestion'))
         .toEqual([{
@@ -660,6 +663,30 @@ test.describe('AI 对话工作台', () => {
       // 只有初始发送一次 RunChat：答案走子会话应答，不写成父会话新消息
       await expect.poll(async () => (await getWailsCalls(page, 'RunChat')).length).toBe(1)
       await expect(card).toHaveClass(/chat-question-answered/)
+      await expect(page.locator('.chat-question-readonly-note')).toHaveCount(0)
+    })
+
+    test('子会话来源定型卡只读（DEF-8）：定型后点击兜底拦截零应答调用', async ({ page }) => {
+      await openDelegateChat(page)
+      await page.getByPlaceholder('输入需求').fill('委派确认部署')
+      await page.locator('.chat-send-btn').click()
+
+      // 等子轮 done 定型：回填的定型子卡带只读降级（子轮已终态，应答无处投递）。
+      // 只读类与说明文案是定型终态唯一信号，直接等待可穿过父/子 done 的中间态。
+      const card = page.locator('.chat-question[data-source-session-id="child-e2e-1"]')
+      await expect(card).toHaveClass(/chat-question-read-only/)
+      await expect(card.locator('.chat-question-readonly-note')).toHaveText('子会话已结束，不可再回答')
+
+      // 样式层 pointer-events:none 已断真实指针交互；此处以程序化 click 验证 JS
+      // 兜底拦截（onChatQuestionClick 命中只读类直接返回）。提交腿的 el.click() 是
+      // no-op（disabled 提交钮天然不可点），仅保留作回归哨兵；真正的兜底拦截由
+      // 选项点击腿 + 组件单测覆盖：零应答调用、选项不进选中态、不写成父会话
+      // 新消息（RunChat 仅初始发送一次）
+      await card.locator('.chat-question-option', { hasText: '容器化' }).evaluate((el) => el.click())
+      await card.locator('.chat-question-submit').evaluate((el) => el.click())
+      await expect.poll(async () => (await getWailsCalls(page, 'RespondChatSubagentQuestion')).length).toBe(0)
+      await expect.poll(async () => (await getWailsCalls(page, 'RunChat')).length).toBe(1)
+      await expect(card.locator('.chat-question-option', { hasText: '容器化' })).not.toHaveClass(/selected/)
     })
 
     test('子会话审批弹窗显示来源会话并按来源路由应答', async ({ page }) => {

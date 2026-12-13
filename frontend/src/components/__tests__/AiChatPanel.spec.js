@@ -1174,6 +1174,32 @@ describe('AiChatPanel.vue', () => {
       expect(RespondChatApprovalForSession).not.toHaveBeenCalledWith('req-child', 'chatsession-new', true)
     })
 
+    it('子会话审批无投影回退：经 chatTasks 在途轮次反查父会话（刷新后 subagentSessions 为空）', async () => {
+      ElMessageBox.confirm.mockResolvedValue()
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+      // webview 刷新后 subagentSessions 投影为空（历史公告事件不重放），仅
+      // restoreChatTaskState 经 chat-task:queued 重建的在途轮次带二维身份
+      //（sessionId=子 id、chatSessionId=父 id）——审批门控须经回退映射放行。
+      eventHandlers['chat-task:queued']({
+        taskId: 'child-task-restore', chatSessionId: 'chatsession-new', sessionId: 'child-restore-1',
+        workState: 'running', eventSeq: 1, requestId: 'req-child-restore'
+      })
+
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-child-restore-ap', chatSessionId: 'child-restore-1', taskId: 'child-task-restore',
+        sourceSessionId: 'child-restore-1', toolName: 'Bash', input: {}, description: '恢复后子会话命令'
+      })
+      await flushPromises()
+
+      // 门控放行：弹窗展示归属父会话视图（来源标识仍为子 id），按子 id 应答
+      const confirmArgs = ElMessageBox.confirm.mock.calls.at(-1)
+      expect(confirmArgs[0]).toContain('来源子会话：child-restore-1')
+      expect(confirmArgs[1]).toContain('child-restore-1')
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-child-restore-ap', 'child-restore-1', true)
+    })
+
     it('审批弹窗禁遮罩/Esc 误关：closeOnClickModal 与 closeOnPressEscape 均为 false', async () => {
       wrapper = createWrapper()
       await flushPromises()
@@ -1231,6 +1257,63 @@ describe('AiChatPanel.vue', () => {
       // 弹窗展示中收到 cancelled：用户应答时后端报已失效（静默降级）
       eventHandlers['chat-approval:cancelled']({ requestId: 'req-3', chatSessionId: 'chatsession-new' })
       expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
+      wrapper.unmount()
+      wrapper = null
+    })
+
+    it('同 requestId 重复审批事件去重：展示中重发不重复弹窗不入队（restore 重发防叠）', async () => {
+      // 展示挂起：confirm 永不决，展示中请求保持占用（用例收尾卸载清理）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      const req = {
+        requestId: 'req-dup-live', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
+        toolName: 'Bash', input: {}, description: ''
+      }
+      eventHandlers['chat-approval:request'](req)
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.$.setupState.approvalQueue).toHaveLength(1)
+
+      // P4 后端恢复链（ListChatActiveTasks 副作用）重发同一未决审批：展示中 → 跳过
+      eventHandlers['chat-approval:request']({ ...req })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.$.setupState.approvalQueue).toHaveLength(1)
+
+      wrapper.unmount()
+      wrapper = null
+    })
+
+    it('同 requestId 重复审批事件去重：队列滞留项重发不叠条（W6 其他会话形态）', async () => {
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      // 当前会话请求占用展示（挂起）；其他会话请求经 W6 门控滞留队列（不弹不丢）
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-live-a', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-queued-b', chatSessionId: 'chatsession-old', taskId: 'chattask-bg',
+        toolName: 'Write', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      // 恢复链重发滞留中的 req-queued-b：已在队列 → 跳过，不叠条不二次弹
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-queued-b', chatSessionId: 'chatsession-old', taskId: 'chattask-bg',
+        toolName: 'Write', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.$.setupState.approvalQueue).toHaveLength(2)
+
       wrapper.unmount()
       wrapper = null
     })
@@ -1734,26 +1817,30 @@ describe('AiChatPanel.vue', () => {
       expect(wrapper.find('.chat-question').exists()).toBe(true)
       expect(wrapper.find('.cmd-run-btn').exists()).toBe(false)
     })
-    it('子会话问题卡片带来源锚与标签，提交走子会话应答（禁 runChat）', async () => {
-      GetChatSession.mockResolvedValueOnce({
-        id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',
-        createdAt: 1, updatedAt: 100,
-        messages: [
-          {
-            role: 'assistant', timestamp: 2, taskId: 'task-child',
-            sessionId: 'child-1', requestId: 'req-child',
-            content: '```chat-question\n' + JSON.stringify({
-              questions: [{ question: '选择环境', options: [{ label: '测试' }, { label: '生产' }] }]
-            }) + '\n```'
-          }
-        ]
-      })
+    it('子会话在途流式问题卡片带来源锚与标签，提交走子会话应答（禁 runChat）', async () => {
+      // 在途子轮次经事件链登记（DEF-8 后交互窗口收窄为流式期：定型子卡只读，
+      // 可交互应答只发生在轮次还活着的流式分桶气泡内）
       wrapper = createWrapper()
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
+      eventHandlers['chat-task:queued']({
+        taskId: 'task-child', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+        requestId: 'req-child', workState: 'waiting', eventSeq: 1
+      })
+      eventHandlers['chat-task:output']({
+        taskId: 'task-child', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+        requestId: 'req-child', workState: 'running', eventSeq: 2,
+        text: '```chat-question\n' + JSON.stringify({
+          questions: [{ question: '选择环境', options: [{ label: '测试' }, { label: '生产' }] }]
+        }) + '\n```'
+      })
+      await flushPromises()
+
       const card = wrapper.find('.chat-question')
       expect(card.exists()).toBe(true)
+      // 流式在途子卡不降级只读（轮次还活着）
+      expect(card.classes()).not.toContain('chat-question-read-only')
       expect(card.attributes('data-source-session-id')).toBe('child-1')
       expect(card.attributes('data-request-id')).toBe('req-child')
       expect(card.text()).toContain('来自子会话 child-1 的提问')
@@ -1767,6 +1854,71 @@ describe('AiChatPanel.vue', () => {
       )
       expect(RunChat).not.toHaveBeenCalled()
       expect(wrapper.find('.chat-question').classes()).toContain('chat-question-answered')
+    })
+
+    it('子会话来源定型卡只读（DEF-8）：点击零应答调用，降级文案在册', async () => {
+      GetChatSession.mockResolvedValueOnce({
+        id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',
+        createdAt: 1, updatedAt: 100,
+        messages: [
+          {
+            role: 'assistant', timestamp: 2, taskId: 'task-done-child',
+            sessionId: 'child-done', requestId: 'req-done-child',
+            content: '```chat-question\n' + JSON.stringify({
+              questions: [{ question: '选择环境', options: [{ label: '测试' }, { label: '生产' }] }]
+            }) + '\n```'
+          }
+        ]
+      })
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      const card = wrapper.find('.chat-question')
+      expect(card.exists()).toBe(true)
+      expect(card.classes()).toContain('chat-question-read-only')
+      expect(card.classes()).not.toContain('chat-question-answered')
+      expect(card.text()).toContain('子会话已结束，不可再回答')
+
+      await card.find('.chat-question-option').trigger('click')
+      await card.find('.chat-question-submit').trigger('click')
+      await flushPromises()
+
+      // 只读拦截：零应答调用，选项不进入选中态，提交钮保持初始禁用
+      expect(RespondChatSubagentQuestion).not.toHaveBeenCalled()
+      expect(RunChat).not.toHaveBeenCalled()
+      expect(card.find('.chat-question-option').classes()).not.toContain('selected')
+      expect(card.find('.chat-question-submit').attributes('disabled')).toBeDefined()
+    })
+
+    it('父会话提问卡（无 sessionId）不受只读门栏影响：点选提交走 runChat', async () => {
+      GetChatSession.mockResolvedValueOnce({
+        id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p',
+        createdAt: 1, updatedAt: 100,
+        messages: [
+          {
+            role: 'assistant', timestamp: 2, taskId: 'task-parent-q',
+            content: '```chat-question\n' + JSON.stringify({
+              questions: [{ question: '选择环境', options: [{ label: '测试' }, { label: '生产' }] }]
+            }) + '\n```'
+          }
+        ]
+      })
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      const card = wrapper.find('.chat-question')
+      expect(card.classes()).not.toContain('chat-question-read-only')
+      expect(card.text()).not.toContain('子会话已结束，不可再回答')
+
+      await card.find('.chat-question-option').trigger('click')
+      await card.find('.chat-question-submit').trigger('click')
+      await flushPromises()
+
+      expect(RunChat).toHaveBeenCalledTimes(1)
+      expect(RespondChatSubagentQuestion).not.toHaveBeenCalled()
+      expect(card.classes()).toContain('chat-question-answered')
     })
   })
 
