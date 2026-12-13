@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-6.md`
-- **Total Sessions**: 287
-- **Last Active**: 2026-12-12
+- **Total Sessions**: 288
+- **Last Active**: 2026-12-13
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-6.md` | ~40 | Active |
+| `journal-6.md` | ~73 | Active |
 | `journal-5.md` | ~1975 | Archived |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 288 | 2026-12-13 | ACP P2 阶段四 Q1 worktree 隔离 | `8b00f269` | `master` |
 | 287 | 2026-12-12 | ACP P2 Q4 decision gates 语义设计、实现与归档 | `e70cb67e` | `master` |
 | 286 | 2026-12-12 | ACP P2 Q3 task DAG 契约设计与实现 | `97928511` | `master` |
 | 285 | 2026-12-11 | ACP P2 需求收敛与能力字段契约收口 | `dd25ce7a`, `5785c9fc`, `70416c4c` | `master` |
