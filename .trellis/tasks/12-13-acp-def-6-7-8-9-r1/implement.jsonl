@@ -1,0 +1,8 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "§2 存储布局（子会话落索引落点）、§10 删除级联、§11 四项落地契约与聚合口径（修复不破坏的基线 + P1/P4 spec 回写位置）"}
+{"file": ".trellis/tasks/archive/2026-12/12-13-acp-p2/acceptance.md", "reason": "DEF-6/7/8/9 根因登记 + R1 疑点 + 真机复验过程发现（DEF-9 真机实证、审批 requestId 语义）真相源"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "models.ts 手同步规则与 wailsjs 三处核对（P1 ChatSession.ParentID 字段变更）"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "门禁阈值与 coverage-check.sh 契约（完成后门禁复跑判据）"}
+{"file": "docs/spec/test-stability.md", "reason": "测试稳定性纪律（新增单测：零 sleep/固定端口/mtime 时序，重启场景用新 ChatService 同 data 根构造）"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "slog 日志纪律（P4 重发/P1 落索引的日志口径）与前端 handleError 分流"}
+{"file": "docs/agent-resources/temp-memory/TEMP-MEM-activeContext.md", "reason": "杂项欠账区 ACP 相关条目（完成后清除对应条目）"}
+{"file": "docs/spec/confirm-dialog.md", "reason": "EP 2.14 MessageBox 驻留形态（P4 重建队列重弹的既有守卫约定）"}

@@ -1,0 +1,5 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核查修复不破坏 §11 既有契约（二维判别/workState/成本不变量），spec 回写准确"}
+{"file": ".trellis/tasks/archive/2026-12/12-13-acp-p2/acceptance.md", "reason": "核查修复与登记缺陷一一对应（DEF-6/7/8/9 + R1 全覆盖），状态同步"}
+{"file": "docs/spec/test-stability.md", "reason": "核查新增单测零 sleep/固定端口/mtime 时序"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "核查 models.ts 三处同步与旧数据向后兼容（omitempty 无键）"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核查 P4 重发与 P1 落索引的日志纪律"}
