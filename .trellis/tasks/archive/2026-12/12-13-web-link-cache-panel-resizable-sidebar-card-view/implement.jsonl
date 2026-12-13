@@ -1,0 +1,6 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/web-links.md", "reason": "网页地址缓存域契约：错误码四处同步、外链唯一出口、目录树派生规则，本任务不得破坏既有语义"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "列表项单击单入口禁 mousedown+click 双绑；设计令牌选色；面板根 flex 约束链；卡片视觉遵循既有规范"}
+{"file": "docs/agent-resources/conventions/coding-vue-style.md", "reason": "Vue3 组件设计与编码规范"}
+{"file": "docs/agent-resources/conventions/coding-error-handling.md", "reason": "前端异常捕获与容灾规范"}
+{"file": "docs/spec/el-tree-expand-state.md", "reason": "目录树展开面维护契约：syncExpandedKeysFromStore 单点收口，拖拽宽度改动不得触碰展开逻辑"}

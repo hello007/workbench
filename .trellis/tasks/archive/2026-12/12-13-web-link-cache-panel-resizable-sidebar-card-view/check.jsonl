@@ -1,0 +1,4 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": "docs/spec/web-links.md", "reason": "检查改动是否破坏网页地址域既有契约与 E2E 锚（data-web-link-id/data-action）"}
+{"file": "docs/spec/frontend-visual-conventions.md", "reason": "检查卡片/抽屉视觉与交互是否符合前端视觉规范（单击单入口、令牌、flex 链）"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "前端覆盖率 ≥70% 硬门禁，新增单测须覆盖拖拽钳制/视图切换/详情抽屉"}
