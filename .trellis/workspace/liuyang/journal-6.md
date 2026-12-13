@@ -137,3 +137,37 @@ WebLinkCachePanel 左侧目录树新增拖拽条（160-420px 钳制、双击复�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 291: ACP P2 阶段整体验收 + 缺陷修复（W1-W6）
+
+**Date**: 2026-12-13
+**Task**: ACP P2 阶段整体验收 + 缺陷修复（W1-W6）
+**Branch**: `master`
+
+### Summary
+
+P2 验收（12-13-acp-p2）：A 组自动回归 7/7（含四层覆盖率/前端四指标/E2E 188 例）；B 组后端契约链真机实证（DAG waiting/激活/幂等/公告先行/worktree 创建-隔离-回收/成本隔离）；C 组残余风险处置（DEF-1 实验定性 spec 回写、C2 保持登记）；缺陷登记 DEF-1~8 + 疑点 R1/R2（含孙代委派生产路径待核实）；真机复验受阻于外部代理 glm-5.3-flash[1m] 停服（已登记，等效证据补齐：合成注入渲染链实证）。修复（12-13-acp-p2-def-1-4）：W1 exclude 改 common dir、W3 审批弹窗禁误关、W4 删除级联 kill 闭包、W5 定型消息读取面聚合（ChatMessage.sessionId）、W6 弹窗按会话/目录隔离调度 + code-review 3 项回归修复；trellis-check 七项核查 + 门禁全绿。真机复验恢复后按 acceptance.md §8.2 清单执行 B③④⑤。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c9082a9a` | (see git log) |
+| `68666d10` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
