@@ -104,3 +104,36 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 290: 网页地址缓存：目录宽度拖拽 + 卡片视图与详情抽屉
+
+**Date**: 2026-12-13
+**Task**: 网页地址缓存：目录宽度拖拽 + 卡片视图与详情抽屉
+**Branch**: `liuyang/feat/optimize`
+
+### Summary
+
+WebLinkCachePanel 左侧目录树新增拖拽条（160-420px 钳制、双击复位 208、localStorage 跨重启保留）；右侧网址列表支持列表/卡片双视图（默认列表，E2E 锚零破坏），卡片点击打开 el-drawer 详情抽屉（遮罩点击关闭）展示备注全文/目录路径/三时间/来源；新增 formatWebLinkTimestamp 毫秒格式化单点；后端零改动；前端 3233 测试全过；契约沉淀 docs/spec/web-links.md 第 6 节
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `be76d49d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

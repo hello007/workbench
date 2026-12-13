@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-6.md`
-- **Total Sessions**: 289
+- **Total Sessions**: 290
 - **Last Active**: 2026-12-13
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-6.md` | ~110 | Active |
+| `journal-6.md` | ~137 | Active |
 | `journal-5.md` | ~1975 | Archived |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 290 | 2026-12-13 | 网页地址缓存：目录宽度拖拽 + 卡片视图与详情抽屉 | `be76d49d` | `liuyang/feat/optimize` |
 | 289 | 2026-12-13 | 优化 AI 功能卡片布局密度 | `7dca4023` | `liuyang/feat/optimize` |
 | 288 | 2026-12-13 | ACP P2 阶段四 Q1 worktree 隔离 | `8b00f269` | `master` |
 | 287 | 2026-12-12 | ACP P2 Q4 decision gates 语义设计、实现与归档 | `e70cb67e` | `master` |
