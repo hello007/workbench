@@ -733,6 +733,69 @@ describe('aiChat store', () => {
     expect(store.requestEventSeqs['req-delegate']).toBeUndefined()
   })
 
+  it('真机事件序列复现：父轮 done 摘除后，子轮公告 + queued/started/output 全链登记且分桶前提成立', async () => {
+    // DEF-2 排查复现（12-13-acp-p2-def-1-4 W2）：验收真机序列为「父轮执行中被停止
+    // 取消 → 模型已发起委派 → 子轮事件到达后气泡不显示」。此处按后端真实发射顺序
+    // （chat_delegation.go: announceSubagent → queued(seq=1) → started(seq=2) →
+    // output(seq=3+)，载荷含 requestId + eventSeq）逐帧驱动，若本链在 jsdom 下
+    // 成立而真机不成立，差异必在 Wails 通道/事件注册层而非 store 判别逻辑。
+    const store = await setupWithDirectory()
+    RunChat.mockResolvedValueOnce('parent-task')
+    await store.runChat('父任务')
+    expect(store.chatTasks['parent-task']).toBeTruthy()
+
+    // 父轮被会话停止取消：done 摘除 + 重载定型（真实链含 loadChatSessions/GetChatSession 异步）
+    await store.handleChatTaskDone({
+      taskId: 'parent-task', chatSessionId: 'chatsession-new', sessionId: 'chatsession-new',
+      workState: 'idle', stopReason: 'cancelled'
+    })
+    expect(store.chatTasks['parent-task']).toBeUndefined()
+
+    // 子轮事件序列（与后端 map 载荷逐字段同形）
+    store.onChatSubagent({
+      taskId: '', chatSessionId: 'chatsession-new', sessionId: 'child-e2e',
+      childSessionId: 'child-e2e', parentSessionId: 'chatsession-new',
+      workState: 'running', requestId: 'req-e2e'
+    })
+    store.onChatTaskQueued({
+      taskId: 'child-task-e2e', chatSessionId: 'chatsession-new', sessionId: 'child-e2e',
+      requestId: 'req-e2e', workState: 'waiting', eventSeq: 1
+    })
+    const queued = store.chatTasks['child-task-e2e']
+    expect(queued).toBeTruthy()
+    expect(queued.status).toBe('queued')
+
+    store.onChatTaskStarted({
+      taskId: 'child-task-e2e', chatSessionId: 'chatsession-new', sessionId: 'child-e2e',
+      requestId: 'req-e2e', workState: 'running', eventSeq: 2
+    })
+    store.onChatTaskOutput({
+      taskId: 'child-task-e2e', chatSessionId: 'chatsession-new', sessionId: 'child-e2e',
+      requestId: 'req-e2e', workState: 'running', eventSeq: 3, text: '子流式回复'
+    })
+    const child = store.chatTasks['child-task-e2e']
+    expect(child.status).toBe('running')
+    expect(child.reply).toBe('子流式回复')
+    expect(store.subagentSessions['child-e2e']).toBe('chatsession-new')
+
+    // displayMessages 分桶三前提逐一成立：在途列表命中（tasks.length 门）、
+    // chatSessionId = 当前选中会话（过滤器命中）、sessionId ≠ 选中会话（进子分组）
+    const inFlight = store.currentSessionChatTasks.find(t => t.taskId === 'child-task-e2e')
+    expect(inFlight).toBeTruthy()
+    expect(inFlight.chatSessionId).toBe(store.selectedChatSessionId)
+    expect(inFlight.sessionId).not.toBe(store.selectedChatSessionId)
+
+    // 子轮 done 定型：摘除 + requestId 基准清理（父会话视图经本地补挂保留子消息）
+    await store.handleChatTaskDone({
+      taskId: 'child-task-e2e', chatSessionId: 'chatsession-new', sessionId: 'child-e2e',
+      requestId: 'req-e2e', workState: 'idle', stopReason: 'end_turn', reply: '子流式回复'
+    })
+    expect(store.chatTasks['child-task-e2e']).toBeUndefined()
+    const appended = store.chatMessages.find(m => m.sessionId === 'child-e2e')
+    expect(appended).toBeTruthy()
+    expect(appended.content).toBe('子流式回复')
+  })
+
   it('子轮次成本只进子卡片消息，父会话消息不带成本字段', async () => {
     const store = await setupWithDirectory()
     await store.selectChatSession('chatsession-new')
@@ -765,6 +828,44 @@ describe('aiChat store', () => {
     expect(accepted).toBe(true)
     expect(store.chatMessages.some(m => m.taskId === 'parent-cost-task')).toBe(false)
     expect(store.chatMessages.some(m => m.costUsd === 0.75)).toBe(false)
+  })
+
+  it('DEF-5 聚合判重：重载已带回子定型消息时跳过本地补挂，不产生重复子气泡', async () => {
+    // 后端时序为「先落盘子回复再发 done」：done 触发的 selectChatSession 重载经
+    // W5 读取面聚合必然带回刚落盘的子定型消息（taskId+sessionId 同源）。无判重时
+    // 本地补挂与之重复，父会话视图出现两条内容相同的子气泡（切走切回才消除）。
+    const store = await setupWithDirectory()
+    await store.selectChatSession('chatsession-new')
+    store.onChatTaskQueued({
+      taskId: 'child-dup-task', chatSessionId: 'chatsession-new', sessionId: 'child-dup',
+      requestId: 'req-dup', workState: 'waiting', eventSeq: 1
+    })
+    GetChatSession.mockResolvedValueOnce({
+      id: 'chatsession-new', title: '父会话', messages: [
+        { role: 'assistant', content: '子定型回复', timestamp: 2000,
+          taskId: 'child-dup-task', sessionId: 'child-dup' }
+      ]
+    })
+    await store.handleChatTaskDone({
+      taskId: 'child-dup-task', chatSessionId: 'chatsession-new', sessionId: 'child-dup',
+      requestId: 'req-dup', reply: '子定型回复', costUsd: 0.5
+    })
+    // 判重命中：不重复追加，父会话视图仅一条该子会话气泡
+    const dupMsgs = store.chatMessages.filter(m => m.sessionId === 'child-dup')
+    expect(dupMsgs).toHaveLength(1)
+    expect(dupMsgs[0].taskId).toBe('child-dup-task')
+
+    // 重载未带回（如子消息文件读取降级）：判重不命中，本地补挂照常兜底
+    store.onChatTaskQueued({
+      taskId: 'child-fallback-task', chatSessionId: 'chatsession-new', sessionId: 'child-fb',
+      requestId: 'req-fb', workState: 'waiting', eventSeq: 1
+    })
+    GetChatSession.mockResolvedValueOnce({ id: 'chatsession-new', title: '父会话', messages: [] })
+    await store.handleChatTaskDone({
+      taskId: 'child-fallback-task', chatSessionId: 'chatsession-new', sessionId: 'child-fb',
+      requestId: 'req-fb', reply: '兜底回复'
+    })
+    expect(store.chatMessages.filter(m => m.sessionId === 'child-fb')).toHaveLength(1)
   })
 
   it('unknown 占位不算在途：新提交轮次置 running 而非 queued', async () => {
@@ -1083,5 +1184,35 @@ describe('aiChatStore 选择题卡片域', () => {
     expect(msg.requestId).toBe('req-child')
     expect(msg.taskId).toBe('task-child')
     expect(msg.content).toContain('chat-question')
+  })
+})
+
+// ===== 子会话定型消息读取面聚合（DEF-5）=====
+// 后端 GetChatSession 聚合子会话定型消息并填 sessionId 来源标记；store 原样入
+// chatMessages，AiChatPanel 来源标签逻辑按 `msg.sessionId !== selectedChatSessionId`
+// 消费。旧形态消息（无 sessionId 键）不受影响。
+describe('aiChat store 子会话定型消息读取面聚合（DEF-5）', () => {
+  it('带 sessionId 的子定型消息入 store.chatMessages 且命中来源标签判定，旧形态消息不受影响', async () => {
+    const store = await setupWithDirectory()
+    GetChatSession.mockResolvedValueOnce({
+      id: 'chatsession-new', directoryId: 'chatdir-1', title: '会话', cwd: 'C:\\projects\\app',
+      createdAt: 1, updatedAt: 100,
+      messages: [
+        { role: 'user', content: '父问', timestamp: 1, taskId: 't1' },
+        { role: 'assistant', content: '子答（完成序平铺）', timestamp: 2, taskId: 't2', sessionId: 'chatsession-delegate-child' },
+        { role: 'assistant', content: '旧形态答', timestamp: 3, taskId: 't3' }
+      ]
+    })
+    await store.selectChatSession('chatsession-new')
+
+    expect(store.chatMessages).toHaveLength(3)
+    const tagged = store.chatMessages.filter(
+      m => m.sessionId && m.sessionId !== store.selectedChatSessionId
+    )
+    expect(tagged).toHaveLength(1)
+    expect(tagged[0].content).toBe('子答（完成序平铺）')
+    expect(tagged[0].sessionId).toBe('chatsession-delegate-child')
+    // 旧形态消息无 sessionId 键，不入来源标签桶
+    expect(store.chatMessages[2].sessionId).toBeUndefined()
   })
 })

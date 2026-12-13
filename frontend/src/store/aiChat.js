@@ -559,16 +559,28 @@ export const useAiChatStore = defineStore('aiChat', () => {
     // 卡片须留在父会话视图供用户继续作答（P0 子会话投影纯内存，不落盘，
     // 切会话重载后消失符合既有边界）。
     if (result?.sessionId && result?.reply && result.sessionId !== result.chatSessionId) {
-      chatMessages.value = [
-        ...chatMessages.value,
-        {
-          role: 'assistant', content: result.reply, timestamp: Date.now(),
-          taskId: result.taskId, sessionId: result.sessionId,
-          requestId: result.requestId || '',
-          // 子成本只随子轮次 done 进入子卡片；父会话消息与汇总均不带该字段
-          costUsd: Number(result.costUsd) || 0
-        }
-      ]
+      // 判重（DEF-5 聚合去重）：上方 selectChatSession 重载经后端读取面聚合
+      // （ChatMessage.SessionID 来源标记）可能已带回该子定型消息，落盘面时序为
+      // 「先落盘回复再发 done」——重载结果必然包含刚落盘的子消息。无条件追加会
+      // 与重载结果重复，父会话视图出现两条内容相同的子气泡（切走切回才消除）。
+      // 按 taskId + sessionId 双键判重：重载已带回则跳过本地补挂；重载未带回
+      // （如子消息文件读取降级、done 会话非当前选中会话）时照常补挂兜底。
+      // 旧形态消息无 sessionId，判重天然不命中，行为不变。
+      const aggregated = chatMessages.value.some(
+        m => m.taskId === result.taskId && m.sessionId === result.sessionId
+      )
+      if (!aggregated) {
+        chatMessages.value = [
+          ...chatMessages.value,
+          {
+            role: 'assistant', content: result.reply, timestamp: Date.now(),
+            taskId: result.taskId, sessionId: result.sessionId,
+            requestId: result.requestId || '',
+            // 子成本只随子轮次 done 进入子卡片；父会话消息与汇总均不带该字段
+            costUsd: Number(result.costUsd) || 0
+          }
+        ]
+      }
     }
     return true
   }

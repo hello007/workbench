@@ -60,7 +60,9 @@ vi.mock('element-plus', async () => {
       info: vi.fn()
     },
     ElMessageBox: {
-      confirm: vi.fn()
+      confirm: vi.fn(),
+      // W6 会话切换收起展示中弹窗用（真实 EP 的 ElMessageBox.close 关闭当前唯一实例）
+      close: vi.fn()
     }
   }
 })
@@ -1118,6 +1120,8 @@ describe('AiChatPanel.vue', () => {
     it('chat-approval:request 弹窗允许：带来源会话调 RespondChatApprovalForSession', async () => {
       wrapper = createWrapper()
       await flushPromises()
+      // W6 会话隔离调度：审批只弹当前选中会话的请求，须先有选中会话
+      await selectFirstDirectory(wrapper)
 
       eventHandlers['chat-approval:request']({
         requestId: 'req-1', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
@@ -1133,6 +1137,7 @@ describe('AiChatPanel.vue', () => {
       ElMessageBox.confirm.mockRejectedValueOnce('cancel')
       wrapper = createWrapper()
       await flushPromises()
+      await selectFirstDirectory(wrapper)
 
       eventHandlers['chat-approval:request']({
         requestId: 'req-2', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
@@ -1146,6 +1151,14 @@ describe('AiChatPanel.vue', () => {
     it('子会话审批弹窗显示来源且按子会话 id 应答（父会话不代答）', async () => {
       wrapper = createWrapper()
       await flushPromises()
+      await selectFirstDirectory(wrapper)
+      // 公告先于子事件（emitChatTaskEvent 单点批次）：子审批经 subagentSessions
+      // 投影归属父会话视图，无投影则滞留不弹
+      eventHandlers['chat-task:subagent']({
+        taskId: '', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+        childSessionId: 'child-1', parentSessionId: 'chatsession-new',
+        workState: 'running', requestId: 'req-child-delegate'
+      })
 
       eventHandlers['chat-approval:request']({
         requestId: 'req-child', chatSessionId: 'child-1', taskId: 'child-task',
@@ -1161,10 +1174,54 @@ describe('AiChatPanel.vue', () => {
       expect(RespondChatApprovalForSession).not.toHaveBeenCalledWith('req-child', 'chatsession-new', true)
     })
 
-    it('chat-approval:cancelled 撤销队列中的待弹审批', async () => {
-      ElMessageBox.confirm.mockImplementation(() => new Promise(() => {})) // 挂起不决
+    it('审批弹窗禁遮罩/Esc 误关：closeOnClickModal 与 closeOnPressEscape 均为 false', async () => {
       wrapper = createWrapper()
       await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-guard', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
+        toolName: 'Bash', input: { command: 'echo hi' }, description: ''
+      })
+      await flushPromises()
+
+      // 遮罩点击/Esc 会 reject confirm → catch 分支静默发送 deny 应答（用户误触
+      // 空白处即误拒绝子会话工具调用），故审批弹窗必须显式禁用两条误关路径。
+      const confirmOptions = ElMessageBox.confirm.mock.calls.at(-1)[2]
+      expect(confirmOptions.closeOnClickModal).toBe(false)
+      expect(confirmOptions.closeOnPressEscape).toBe(false)
+      // 显式按钮应答语义不变：确认按钮 = 允许、取消按钮 = 拒绝
+      expect(confirmOptions.confirmButtonText).toBe('允许')
+      expect(confirmOptions.cancelButtonText).toBe('拒绝')
+    })
+
+    it('删除类确认框不受审批弹窗误关配置影响：保持 EP 默认（点遮罩取消）', async () => {
+      ElMessageBox.confirm.mockRejectedValueOnce('cancel')
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      wrapper.vm.$.setupState.inputText = 'hi'
+      await wrapper.vm.$.setupState.handleSend()
+      await flushPromises()
+
+      await wrapper.vm.$.setupState.handleDeleteSession()
+      await flushPromises()
+
+      const deleteOptions = ElMessageBox.confirm.mock.calls.at(-1)[2]
+      expect(deleteOptions).not.toHaveProperty('closeOnClickModal', false)
+      expect(deleteOptions).not.toHaveProperty('closeOnPressEscape', false)
+      expect(DeleteChatSession).not.toHaveBeenCalled()
+    })
+
+    it('chat-approval:cancelled 撤销队列中的待弹审批', async () => {
+      // 挂起不决。必须用 Once 而非持久 mockImplementation：本 mock 是模块级共享，
+      // vi.clearAllMocks 不清实现队列，持久挂起实现会泄漏给后续所有用例
+      // （其首个未自带实现的 confirm 调用将永挂，表现为下游用例超时/假失败）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
 
       eventHandlers['chat-approval:request']({
         requestId: 'req-3', chatSessionId: 'chatsession-new', taskId: 'chattask-1',
@@ -1181,6 +1238,13 @@ describe('AiChatPanel.vue', () => {
     it('展示中弹窗收到 cancelled 后应答失效：按来源会话应答且静默降级不弹 error', async () => {
       wrapper = createWrapper()
       await flushPromises()
+      await selectFirstDirectory(wrapper)
+      // 子审批投影归属父会话视图（公告先行）
+      eventHandlers['chat-task:subagent']({
+        taskId: '', chatSessionId: 'chatsession-new', sessionId: 'child-1',
+        childSessionId: 'child-1', parentSessionId: 'chatsession-new',
+        workState: 'running', requestId: 'req-stale-delegate'
+      })
       let resolveConfirm
       ElMessageBox.confirm.mockImplementationOnce(() => new Promise((r) => { resolveConfirm = r }))
       RespondChatApprovalForSession.mockRejectedValueOnce(new Error('审批请求不存在或已失效'))
@@ -1197,6 +1261,238 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-stale-display', 'child-1', true)
       expect(ElMessage.error).not.toHaveBeenCalled()
+    })
+
+    // ===== W6 审批弹窗按会话隔离：只弹当前会话 + 切走收起（不发 deny）+ 切回重弹 =====
+
+    it('队首属其他会话时滞留不弹：当前会话请求排在后面也不跳队', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      // 他会话请求先入队（队首滞留），当前会话请求排在其后
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-other-session', chatSessionId: 'chatsession-old', taskId: 't-old',
+        toolName: 'Bash', input: {}, description: '他会话审批'
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-current', chatSessionId: 'chatsession-new', taskId: 't-new',
+        toolName: 'Bash', input: {}, description: '当前会话审批'
+      })
+      await flushPromises()
+      // 队首门控：不跳过他会话请求取后项
+      expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+
+      // 他会话请求被撤（轮终态 settle）后队首轮到当前会话请求
+      // （弹窗实现必须在弹出前入队：Once 先进先出，后补队不作用于已发起的调用）
+      ElMessageBox.confirm.mockResolvedValueOnce()
+      eventHandlers['chat-approval:cancelled']({ requestId: 'req-other-session', chatSessionId: 'chatsession-old' })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+      expect(ElMessageBox.confirm.mock.calls[0][1]).toContain('Bash')
+      await flushPromises()
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-current', 'chatsession-new', true)
+    })
+
+    it('展示中切走会话：程序性收起不发应答，请求回到队首', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      let rejectConfirm
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-collapse', chatSessionId: 'chatsession-new', taskId: 't-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      // 切走（真实 EP：ElMessageBox.close() 关闭当前实例并 reject 'close'）
+      const store = useAiChatStore()
+      store.selectChatSession('chatsession-old')
+      await flushPromises()
+      expect(ElMessageBox.close).toHaveBeenCalledTimes(1)
+
+      // 模拟 close() 引发的 reject 'close'（收起标志已置，分流为收起）
+      rejectConfirm('close')
+      await flushPromises()
+
+      // 收起不是取消：不发任何应答，请求滞留队首等待切回重弹
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
+      const setup = wrapper.vm.$.setupState
+      expect(setup.approvalQueue.map(r => r.requestId)).toEqual(['req-collapse'])
+      expect(setup.collapsedApprovalRequestId).toBe('')
+    })
+
+    it('切回原会话：收起过的请求重弹并按显式按钮应答', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      let rejectConfirm
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-repop', chatSessionId: 'chatsession-new', taskId: 't-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+
+      const store = useAiChatStore()
+      store.selectChatSession('chatsession-old')
+      await flushPromises()
+      rejectConfirm('close')
+      await flushPromises()
+
+      // 切回：队首属新选中会话即重弹同一请求，重弹后点「允许」照常应答
+      ElMessageBox.confirm.mockResolvedValueOnce()
+      store.selectChatSession('chatsession-new')
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(2)
+      expect(ElMessageBox.confirm.mock.calls[1][1]).toContain('Bash')
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-repop', 'chatsession-new', true)
+    })
+
+    it('展示中切目录：目录变化无条件收起（不等会话列表重载），零应答且不重弹', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      let rejectConfirm
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-dir-collapse', chatSessionId: 'chatsession-new', taskId: 't-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      const store = useAiChatStore()
+      // 切到目录 chatdir-2：重载返回该目录自己的会话列表（不含归属会话）——
+      // 目录切换不重置选中会话，异步重载完成前选中会话仍指旧目录（真机窗口态），
+      // 目录变化须无条件收起
+      ListChatSessions.mockResolvedValueOnce([
+        { id: 'chatsession-dir2', directoryId: 'chatdir-2', title: '目录二会话', cwd: 'C:\\w', createdAt: 5, updatedAt: 500 }
+      ])
+      store.selectChatDirectory('chatdir-2')
+      await flushPromises()
+      // 收起动作已发生（真实 EP 重复 close 为无害 no-op，此处断言「至少收到一次」）
+      expect(ElMessageBox.close).toHaveBeenCalled()
+
+      // close 引发的 reject 'close'（收起标志已按展示中请求置位）
+      rejectConfirm('close')
+      await flushPromises()
+
+      // 收起不是取消：零应答、请求滞留队首；窗口态 + 目录列表双重门控拦截重弹
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
+      const setup = wrapper.vm.$.setupState
+      expect(setup.approvalQueue.map(r => r.requestId)).toEqual(['req-dir-collapse'])
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+    })
+
+    it('切回原目录：会话列表重载含归属会话后重弹并按显式按钮应答', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      let rejectConfirm
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-dir-repop', chatSessionId: 'chatsession-new', taskId: 't-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+
+      const store = useAiChatStore()
+      // 切走：目录二列表不含归属会话 → 重载后自动选中目录二会话（窗口态收敛）
+      ListChatSessions.mockResolvedValueOnce([
+        { id: 'chatsession-dir2', directoryId: 'chatdir-2', title: '目录二会话', cwd: 'C:\\w', createdAt: 5, updatedAt: 500 }
+      ])
+      store.selectChatDirectory('chatdir-2')
+      await flushPromises()
+      rejectConfirm('close')
+      await flushPromises()
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
+
+      // 切回目录一：列表含归属会话，重载后自动选回归属会话 → 门控放行重弹
+      ElMessageBox.confirm.mockResolvedValueOnce()
+      ListChatSessions.mockResolvedValueOnce([
+        { id: 'chatsession-new', directoryId: 'chatdir-1', title: '最近会话', cwd: 'D:\\p', createdAt: 2, updatedAt: 200 },
+        { id: 'chatsession-old', directoryId: 'chatdir-1', title: '旧会话', cwd: 'D:\\p', createdAt: 1, updatedAt: 100 }
+      ])
+      store.selectChatDirectory('chatdir-1')
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(2)
+      expect(ElMessageBox.confirm.mock.calls[1][1]).toContain('Bash')
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-dir-repop', 'chatsession-new', true)
+    })
+
+    it('展示中请求被 cancelled 撤队后切走：收起标志按展示中请求置位，不误挂队首（回归）', async () => {
+      // code-review 发现 2 回归：旧实现按队首置收起标志——展示中 reqA 被
+      // chat-approval:cancelled 撤出队列（弹窗保留）后队首漂移为他会话 reqC，
+      // 切走时标志错挂 reqC：reqA 的 close 落 deny 分支；陈旧标志在 reqA 应答
+      // 收尾不清，reqC 弹出后点 X 被误判为收起（deny 不发、弹窗重弹、轮次滞留
+      // requires_action）。修复后收起目标恒为展示中请求（弹出时闭包捕获）。
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      let rejectA
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectA = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-a', chatSessionId: 'chatsession-new', taskId: 't-a',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      // reqA 撤出队列（展示中弹窗保留），随后他会话 reqC 入队成队首
+      eventHandlers['chat-approval:cancelled']({ requestId: 'req-a', chatSessionId: 'chatsession-new' })
+      let rejectC
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectC = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-c', chatSessionId: 'chatsession-old', taskId: 't-c',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+      // busy 拦截：reqC 不弹，队首滞留
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      // 切走：收起动作针对展示中的 reqA（而非队首 reqC）
+      const store = useAiChatStore()
+      store.selectChatSession('chatsession-old')
+      await flushPromises()
+      expect(ElMessageBox.close).toHaveBeenCalledTimes(1)
+
+      rejectA('close')
+      await flushPromises()
+      // reqA 已撤出队列：收起分支不回队、不发任何应答（尤其不得发 deny）
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalledWith('req-a', 'chatsession-new', false)
+      const setup = wrapper.vm.$.setupState
+      expect(setup.collapsedApprovalRequestId).toBe('')
+      // busy 复位后 reqC 属新选中会话，按队首弹出
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(2)
+
+      // reqC 点 X（reject 'close'）：无收起标志命中，恒走显式拒绝 deny
+      rejectC('close')
+      await flushPromises()
+      expect(setup.approvalQueue.map(r => r.requestId)).toEqual([])
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-c', 'chatsession-old', false)
     })
 
     it('子会话审批取消提示来源子会话', async () => {

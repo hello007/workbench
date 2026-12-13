@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -535,6 +536,80 @@ func (s *ChatService) clearSubagentProjectionLocked(sessionID string) {
 	}
 }
 
+// collectSubagentDescendantRuntimesLocked 沿 subagents 投影收集以 sessionID 为
+// 祖先的全部子会话 id 闭包（含 B→C 孙代传递闭包），返回其中仍在注册表的运行时
+// （调用方持 s.mu，须在 clearSubagentProjectionLocked 清理投影之前调用，否则
+// 闭包已被清理收集不到）。闭包遍历单点 subagentDescendantIDsLocked。
+func (s *ChatService) collectSubagentDescendantRuntimesLocked(sessionID string) []*chatSessionRuntime {
+	var rts []*chatSessionRuntime
+	for _, childID := range s.subagentDescendantIDsLocked(sessionID) {
+		if rt := s.sessions[childID]; rt != nil {
+			rts = append(rts, rt)
+		}
+	}
+	return rts
+}
+
+// subagentDescendantIDsLocked 沿 subagents 投影收集以 sessionID 为祖先的子会话
+// id 闭包（含孙代传递闭包；调用方持 s.mu）。不动点遍历与 clearSubagentProjectionLocked
+// 同源语义；不要求子会话有存活运行时——进程已退出的历史子会话消息文件仍可聚合。
+// 返回按 childID 字典序升序（同毫秒消息并列时稳定排序的确定序）。
+func (s *ChatService) subagentDescendantIDsLocked(sessionID string) []string {
+	descendants := map[string]bool{sessionID: true}
+	for {
+		changed := false
+		for child, parent := range s.subagents {
+			if descendants[child] || !descendants[parent] {
+				continue
+			}
+			descendants[child] = true
+			changed = true
+		}
+		if !changed {
+			break
+		}
+	}
+	ids := make([]string, 0, len(descendants))
+	for id := range descendants {
+		if id != sessionID {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// aggregateChildMessages 把子会话定型消息聚合进父会话读取面（锁外调用；子消息
+// 读取经独立短临界区，保持 readMessages 持锁契约）：逐个读子消息文件（文件缺失
+// 返回空数组、损坏降级空数组，天然静默跳过），浅拷贝并填 SessionID=childID 来源
+// 标记后追加；整体按 Timestamp 稳定升序排序——Timestamp 为消息落盘时刻（即轮次
+// 完成时刻），与「定型子消息按完成顺序平铺」契约一致；同毫秒并列时稳定排序保持
+// 追加序（父文件内原序在前、子会话间按 childID 字典序）。无子会话时原列表零改动
+// （与旧形态逐字段一致）。落盘面零改动：子消息仍只落子会话文件。
+func (s *ChatService) aggregateChildMessages(msgs []model.ChatMessage, childIDs []string) []model.ChatMessage {
+	if len(childIDs) == 0 {
+		return msgs
+	}
+	appended := false
+	for _, childID := range childIDs {
+		s.mu.Lock()
+		childMsgs, err := s.readMessages(childID)
+		s.mu.Unlock()
+		if err != nil {
+			continue
+		}
+		for _, m := range childMsgs {
+			m.SessionID = childID
+			msgs = append(msgs, m)
+			appended = true
+		}
+	}
+	if appended {
+		sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Timestamp < msgs[j].Timestamp })
+	}
+	return msgs
+}
+
 // ===== 存储路径 =====
 
 // indexPath 会话索引文件路径（data/ai_chat/sessions.json）。
@@ -658,25 +733,40 @@ func (s *ChatService) ListChatSessions(directoryID string) ([]*model.ChatSession
 
 // GetChatSession 读取会话完整内容（元数据 + 消息）。
 // 会话不存在返回 ErrCodeChatSessionNotFound；消息文件缺失按空消息处理。
+// 父会话读取面聚合（DEF-5）：沿 subagents 投影闭包收集子会话 id，逐个读子消息
+// 文件（不存在静默跳过）填 SessionID=子id 来源标记后并入返回列表（落盘面零改动，
+// 子消息仍只落子会话文件）；仅父会话详情加载时发生，无新增缓存。
 func (s *ChatService) GetChatSession(sessionID string) (*model.ChatSession, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	idx, err := s.loadIndex()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
-	for _, sess := range idx.Sessions {
-		if sess != nil && sess.ID == sessionID {
-			msgs, err := s.readMessages(sessionID)
-			if err != nil {
-				return nil, err
-			}
-			out := *sess
-			out.Messages = msgs
-			return &out, nil
+	var sess *model.ChatSession
+	for _, item := range idx.Sessions {
+		if item != nil && item.ID == sessionID {
+			sess = item
+			break
 		}
 	}
-	return nil, model.NewAppError(model.ErrCodeChatSessionNotFound, "会话不存在或已被删除")
+	if sess == nil {
+		s.mu.Unlock()
+		return nil, model.NewAppError(model.ErrCodeChatSessionNotFound, "会话不存在或已被删除")
+	}
+	msgs, err := s.readMessages(sessionID)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	// 子会话投影快照锁内取定（含孙代闭包）；子消息文件 IO 出投影快照临界区，
+	// 经 aggregateChildMessages 独立短临界区读取（保持 readMessages 持锁契约）。
+	childIDs := s.subagentDescendantIDsLocked(sessionID)
+	s.mu.Unlock()
+
+	out := *sess
+	out.Messages = s.aggregateChildMessages(msgs, childIDs)
+	return &out, nil
 }
 
 // DeleteChatSession 删除会话（索引项 + 消息文件）。会话不存在返回 ErrCodeChatSessionNotFound。
@@ -709,11 +799,19 @@ func (s *ChatService) DeleteChatSession(sessionID string) error {
 	// 进程槽位归还由 pump 收尾统一处理）；进程不存在（从未对话/已空闲回收）时无操作。
 	// 先摘索引再杀进程：进程收尾的落盘路径会话已不可见，按 SessionNotFound 预期降级。
 	rt := s.sessions[sessionID]
+	// 父会话删除级联（2026-12-13 DEF-4）：在清理投影之前沿 subagents 投影收集以
+	// 被删会话为祖先的全部子会话运行时（含孙代传递闭包），出锁后逐个 kill——
+	// 防在途子会话进程成孤儿（worktree 滞留、占进程槽位）；Kill 后 pump
+	// sessionProcessExit 既有收尾链自动回收子会话 worktree，不新写回收分支。
+	childRts := s.collectSubagentDescendantRuntimesLocked(sessionID)
 	// 会话删除时清理其父子投影（父或子任一命中），防已删会话残留幽灵关系。
 	s.clearSubagentProjectionLocked(sessionID)
 	s.mu.Unlock()
 	if rt != nil {
 		s.killSession(rt, "会话删除")
+	}
+	for _, childRt := range childRts {
+		s.killSession(childRt, "父会话删除级联")
 	}
 	// 消息文件删除失败仅记录（索引已删，残留文件无消费方，下次同 id 概率趋零）
 	if err := os.Remove(s.messagesFilePath(sessionID)); err != nil && !os.IsNotExist(err) {

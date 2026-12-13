@@ -57,6 +57,11 @@ type ChatMessage struct {
 	Content   string `json:"content"`          // 消息文本（markdown）
 	Timestamp int64  `json:"timestamp"`        // unix 毫秒
 	TaskID    string `json:"taskId,omitempty"` // 产生本条消息的对话任务 id（chat-task:done 对号用，历史消息无任务关联时为空）
+	// SessionID 为消息来源会话标记（DEF-5 读取面聚合）：落盘消息恒为空串
+	// （子会话消息只落子会话文件，单一真相源），仅 GetChatSession 聚合子会话
+	// 定型消息时在返回面填子会话 id，供前端来源标签消费；omitempty 保持旧消息
+	// 文件 JSON 形态兼容（旧数据读回无该键）。基础 string 字段，随 models.ts 同步。
+	SessionID string `json:"sessionId,omitempty"`
 }
 
 // ChatSession AI 对话会话：AI 对话工作台中某工作目录下的一个持续式多轮会话。

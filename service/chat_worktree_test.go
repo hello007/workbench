@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -577,6 +578,80 @@ func TestDelegateWorktree_RemoveFailureOnlyWarns(t *testing.T) {
 	svc.removeChatWorktree(path)
 }
 
+// TestDelegateWorktree_ParentIsLinkedWorktree 父会话 cwd 为 linked worktree（.git 为
+// 文件）时的 exclude 写入路径与忽略生效性验证（PRD §8.3 C1，验收任务 DEF-1 修复）。
+// git（实测 2.41.0.windows.3）对 linked worktree 只读 common dir 的 info/exclude，
+// 不读私有 gitdir——gitInfoExcludePath 经 <gitdir>/commondir 指针定位 common dir
+// （<主仓>.git/info/exclude）写入规则，忽略全场景生效。
+func TestDelegateWorktree_ParentIsLinkedWorktree(t *testing.T) {
+	// 主仓：确保 HEAD 存在（worktree add --detach 需要）
+	repo := testutil.InitTempRepo(t)
+	testutil.WriteFile(t, filepath.Join(repo, "base.txt"), "baseline\n")
+	testutil.RunGit(t, repo, "add", "base.txt")
+	testutil.RunGit(t, repo, "commit", "-m", "baseline")
+	// linked worktree 作为父会话 cwd：.git 为文件，指向主仓私有 gitdir
+	wt1 := filepath.Join(t.TempDir(), "wt1")
+	testutil.RunGit(t, repo, "worktree", "add", "--detach", wt1, "HEAD")
+
+	svc, _ := newChatSvcForTest(t)
+	svc.setWorktreeManager(newGitChatWorktreeManager())
+	fakes := wireFakeFactory(svc, func() *fakeChatProcess {
+		f, _ := newFakeBlocking("")
+		return f
+	})
+	defer svc.CloseAll()
+	sess, err := svc.CreateChatSession("dir", "父会话（linked worktree）", wt1)
+	if err != nil {
+		t.Fatalf("创建父会话失败: %v", err)
+	}
+
+	r := svc.delegateTask(context.Background(), sess.ID, ChatDelegateTaskParams{Task: "任务", RequestID: "req-wt-parent-linked"})
+	if r.Status != chatDelegationRunning || r.ChildSessionID == "" {
+		t.Fatalf("委派应成功: %+v", r)
+	}
+
+	// 断言①：root 解析以父会话 cwd=wt1（git rev-parse --show-toplevel）为基准，
+	// 子 worktree 目录为 <wt1根>/.worktree/<childID>
+	worktreePath := (*fakes)[0].gotDir
+	wantPath := filepath.Join(wt1, chatWorktreeDirName, r.ChildSessionID)
+	if worktreePath != wantPath {
+		t.Fatalf("子 cwd 应为 <父worktree根>/.worktree/<childID>: got %s want %s", worktreePath, wantPath)
+	}
+	if _, err := os.Stat(worktreePath); err != nil {
+		t.Fatalf("子 worktree 目录不存在: %v", err)
+	}
+
+	// 断言②：exclude 写入位置 = common dir（linked worktree 经 <gitdir>/commondir
+	// 指针定位）：gitInfoExcludePath 精确等于 <主仓>.git/info/exclude，且含
+	// .worktree/ 行；私有 gitdir exclude（<主仓>.git/worktrees/wt1/info/exclude）
+	// 不再是落点。
+	excludePath, err := gitInfoExcludePath(wt1)
+	if err != nil {
+		t.Fatalf("定位 wt1 exclude 失败: %v", err)
+	}
+	wantExclude := filepath.Join(repo, ".git", "info", "exclude")
+	if excludePath != wantExclude {
+		t.Fatalf("exclude 应经 commondir 定位到主仓 common dir: got %s want %s", excludePath, wantExclude)
+	}
+	exclude := readTestFile(t, excludePath)
+	if !strings.Contains(exclude, chatWorktreeExcludeLine) {
+		t.Fatalf("common dir exclude 未含本地忽略规则: %s", exclude)
+	}
+	privateExclude := filepath.Join(repo, ".git", "worktrees", "wt1", "info", "exclude")
+	if data, perr := os.ReadFile(privateExclude); perr == nil && strings.Contains(string(data), chatWorktreeExcludeLine) {
+		t.Fatalf("忽略规则不得写入私有 gitdir exclude: %s", data)
+	}
+
+	// 断言③（修复验证核心）：common dir 的 info/exclude 对 linked worktree 生效，
+	// 父 worktree 的 git status 不显示 .worktree/（修复前实测含 `?? .worktree/`，
+	// 忽略失效）。若 git 未来改为读取私有 gitdir exclude，本断言失败提示回改
+	// （届时 common dir 定位仍兼容，仅冗余）。
+	status := worktreeGitOutput(t, wt1, "status", "--porcelain")
+	if strings.Contains(status, chatWorktreeDirName) {
+		t.Fatalf("父 worktree git status 不应显示 .worktree/（common dir exclude 应生效）: %s", status)
+	}
+}
+
 // TestDelegateWorktree_GateUnchangedInWorktree 隔离目录内审批路由与 workState 语义零改动：
 // 注册子审批后 workState=requires_action，父代答被拒、来源子会话应答成功。
 func TestDelegateWorktree_GateUnchangedInWorktree(t *testing.T) {
@@ -611,5 +686,157 @@ func TestDelegateWorktree_GateUnchangedInWorktree(t *testing.T) {
 	}
 	if err := svc.RespondChatApprovalForSession("ap-wt", child, true); err != nil {
 		t.Fatalf("来源子会话应答应成功: %v", err)
+	}
+}
+
+// TestDeleteChatSession_CascadeKillsChildSessions 父会话删除级联回收（DEF-4）：
+// 删除父会话后，直接子会话与孙代子会话进程全部被 Kill（防在途子会话成孤儿），
+// 子/孙 worktree 经既有 pump 收尾链（sessionProcessExit → removeChatWorktree）
+// 同步回收，subagents 投影与注册表零残留，父进程照旧被 Kill。
+func TestDeleteChatSession_CascadeKillsChildSessions(t *testing.T) {
+	svc, _, parentID, fakes := newWorktreeTestSvc(t)
+	defer svc.CloseAll()
+
+	// 父进程：先跑一轮使父会话持常驻进程（fake 阻塞流长驻不退出）
+	if _, err := svc.RunChat(parentID, "父轮", "default", ""); err != nil {
+		t.Fatalf("父会话 RunChat: %v", err)
+	}
+	// 在途直接子会话 B：已 spawn、独占 worktree 已建
+	b := svc.delegateTask(context.Background(), parentID, ChatDelegateTaskParams{Task: "子任务", RequestID: "req-del-child"})
+	if b.Status != chatDelegationRunning || b.ChildSessionID == "" {
+		t.Fatalf("子会话委派应成功: %+v", b)
+	}
+	parentFake, childFake := (*fakes)[0], (*fakes)[1]
+	svc.mu.Lock()
+	childRt := svc.sessions[b.ChildSessionID]
+	if childRt == nil || childRt.worktreePath == "" {
+		svc.mu.Unlock()
+		t.Fatal("子会话运行时应已注册且绑定 worktree")
+	}
+	childWt := childRt.worktreePath
+	svc.mu.Unlock()
+	if _, err := os.Stat(childWt); err != nil {
+		t.Fatalf("子 worktree 应已创建: %v", err)
+	}
+
+	// 孙代 C：真实链路经子会话内 MCP 再委派；子会话不落会话索引（cwd 仅存运行时），
+	// 测试直接构造 C 的运行时 + C→B 投影 + 真实嵌套 worktree（在 B worktree 内
+	// git worktree add），聚焦验证删除级联沿投影闭包传递（B→C）。
+	// id 用生产真实同构形态且时间戳比子 id 大 1 纳秒：真实链路孙代在子会话运行后
+	// spawn，时间戳必然更大，字典序为「子先孙后」。subagentDescendantIDsLocked 按
+	// 字典序（非深度逆拓扑）排序，故删除级联的真实 kill 顺序为子先孙后——子
+	// worktree 先回收时嵌套孙代目录仍在场，回收成功依赖当前 git worktree remove
+	// --force 连带删除嵌套目录；若未来 git 收紧导致回收失败，走既有 Warn+prune
+	// 兜底（Remove 失败仅 Warn，不改事件与终态），属已登记边界。历史教训：曾用
+	// chatsession-del-grandchild（字典序排在子 id 之前），使 kill 顺序恰好
+	// 「孙先子后」，掩盖了该排序事实。
+	prefixed, ok := strings.CutPrefix(b.ChildSessionID, "chatsession-delegate-")
+	if !ok {
+		t.Fatalf("子会话 id 形态异常: %s", b.ChildSessionID)
+	}
+	dash := strings.IndexByte(prefixed, '-')
+	if dash <= 0 {
+		t.Fatalf("子会话 id 缺时间戳段: %s", b.ChildSessionID)
+	}
+	childNano, parseErr := strconv.ParseInt(prefixed[:dash], 10, 64)
+	if parseErr != nil {
+		t.Fatalf("子会话 id 时间戳解析失败: %s: %v", b.ChildSessionID, parseErr)
+	}
+	childSeq, parseErr := strconv.ParseInt(prefixed[dash+1:], 10, 64)
+	if parseErr != nil {
+		t.Fatalf("子会话 id 序号解析失败: %s: %v", b.ChildSessionID, parseErr)
+	}
+	gcID := fmt.Sprintf("chatsession-delegate-%d-%d", childNano+1, childSeq+1)
+	gcWt := filepath.Join(childWt, chatWorktreeDirName, gcID)
+	testutil.RunGit(t, childWt, "worktree", "add", "--detach", gcWt, "HEAD")
+	launchName, launchPrefix, resolveErr := chatCommandResolver("")
+	if resolveErr != nil {
+		t.Fatalf("解析启动命令失败: %v", resolveErr)
+	}
+	svc.mu.Lock()
+	gcRt := &chatSessionRuntime{
+		chatSessionID:      gcID,
+		eventChatSessionID: b.ChildSessionID,
+		cwd:                gcWt,
+		worktreePath:       gcWt,
+		lastActive:         time.Now(),
+	}
+	svc.sessions[gcID] = gcRt
+	svc.subagents[gcID] = b.ChildSessionID
+	svc.procSem <- struct{}{} // 槽位与 sessionProcessExit 的 semRelease 归还配对
+	spawnErr := svc.spawnSessionProcess(gcRt, gcWt, launchName, launchPrefix)
+	svc.mu.Unlock()
+	if spawnErr != nil {
+		t.Fatalf("孙代 fake 进程 spawn 失败: %v", spawnErr)
+	}
+	gcFake := (*fakes)[2]
+	if gcFake.gotDir != gcWt {
+		t.Fatalf("孙代进程应在嵌套 worktree 中启动: got %s want %s", gcFake.gotDir, gcWt)
+	}
+
+	if err := svc.DeleteChatSession(parentID); err != nil {
+		t.Fatalf("DeleteChatSession: %v", err)
+	}
+
+	// 父/子/孙三进程全部被 Kill（fake 工厂可观测）
+	waitFor(t, 3*time.Second, func() bool {
+		parentFake.mu.Lock()
+		defer parentFake.mu.Unlock()
+		return parentFake.killCalled
+	})
+	waitFor(t, 3*time.Second, func() bool {
+		childFake.mu.Lock()
+		defer childFake.mu.Unlock()
+		return childFake.killCalled
+	})
+	waitFor(t, 3*time.Second, func() bool {
+		gcFake.mu.Lock()
+		defer gcFake.mu.Unlock()
+		return gcFake.killCalled
+	})
+
+	// 子/孙 worktree 经 pump 收尾链回收（Kill 后 sessionProcessExit → removeChatWorktree）。
+	// 回收顺序为「子先孙后」（孙代 id 时间戳更大 → subagentDescendantIDsLocked 字典序
+	// 在后，见上方构造注释）：子 worktree 先删时嵌套孙代目录被连带删除，孙代回收
+	// 走「目录已不存在」幂等分支。本断言只判目录消失（顺序不敏感），不锁回收先后。
+	waitFor(t, 3*time.Second, func() bool {
+		_, err := os.Stat(childWt)
+		return os.IsNotExist(err)
+	})
+	waitFor(t, 3*time.Second, func() bool {
+		_, err := os.Stat(gcWt)
+		return os.IsNotExist(err)
+	})
+	// 子轮次失败收尾：删除级联后子委派记录不滞留 running
+	waitFor(t, 3*time.Second, func() bool {
+		st := svc.taskStatus(ChatDelegateLookupParams{RequestID: "req-del-child"})
+		return st.Status == chatDelegationFailed || st.Status == chatDelegationDone || st.Status == chatDelegationCancelled
+	})
+
+	// 注册表零残留、父会话索引已摘除；投影残留仅允许「幽灵条目」（父或子均已
+	// 不在注册表——子轮次收尾 done 事件经 emitChatTaskEvent 出口幂等重公告属
+	// 既有行为，条目惰性无害），存活会话不得残留指向已删会话的投影关系。
+	svc.mu.Lock()
+	liveGhostRels := 0
+	for child, parent := range svc.subagents {
+		if _, live := svc.sessions[child]; live {
+			liveGhostRels++
+		}
+		if _, live := svc.sessions[parent]; live {
+			liveGhostRels++
+		}
+	}
+	_, parentAlive := svc.sessions[parentID]
+	_, childAlive := svc.sessions[b.ChildSessionID]
+	_, gcAlive := svc.sessions[gcID]
+	svc.mu.Unlock()
+	if parentAlive || childAlive || gcAlive {
+		t.Fatalf("删除父会话后注册表应零残留: parent=%v child=%v grandchild=%v", parentAlive, childAlive, gcAlive)
+	}
+	if liveGhostRels != 0 {
+		t.Fatalf("存活会话不得残留指向已删会话的投影关系: %d 条", liveGhostRels)
+	}
+	if _, err := svc.GetChatSession(parentID); err == nil {
+		t.Fatal("父会话索引应已摘除")
 	}
 }

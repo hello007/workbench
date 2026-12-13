@@ -509,6 +509,107 @@ func TestChatService_GetSession_Messages(t *testing.T) {
 	}
 }
 
+// TestChatService_GetChatSession_AggregatesChildMessages 父会话读取面聚合子会话
+// 定型消息（DEF-5）：沿 subagents 投影闭包（含孙代）读子消息文件填 sessionId
+// 来源标记、按 Timestamp 完成序平铺；无子投影时与旧形态逐字段一致；投影清理后
+// 不再聚合；子消息文件缺失静默跳过；落盘面零改动（子消息文件不含 sessionId 键，
+// omitempty 旧形态 JSON 兼容）。
+func TestChatService_GetChatSession_AggregatesChildMessages(t *testing.T) {
+	svc, _ := newChatSvcForTest(t)
+	parent, _ := svc.CreateChatSession("dir-1", "父会话", "C:/proj")
+	parentMsgs := []model.ChatMessage{
+		{Role: model.ChatRoleUser, Content: "父问", Timestamp: 10, TaskID: "tp1"},
+		{Role: model.ChatRoleAssistant, Content: "父答", Timestamp: 20, TaskID: "tp1"},
+	}
+	if err := svc.appendMessages(parent.ID, parentMsgs...); err != nil {
+		t.Fatalf("appendMessages: %v", err)
+	}
+
+	// 无子投影：与旧形态逐字段一致（含原序与空 sessionId）
+	got, err := svc.GetChatSession(parent.ID)
+	if err != nil {
+		t.Fatalf("GetChatSession: %v", err)
+	}
+	if len(got.Messages) != len(parentMsgs) {
+		t.Fatalf("无子投影消息数: got %d want %d", len(got.Messages), len(parentMsgs))
+	}
+	for i, want := range parentMsgs {
+		if got.Messages[i] != want {
+			t.Errorf("旧形态逐字段不一致[%d]: got %+v want %+v", i, got.Messages[i], want)
+		}
+	}
+
+	// 子会话投影（直接子 A/B + 孙代 C）+ 子消息文件（时间与父消息交错）
+	childA, childB, grandchild := "chatsession-child-a", "chatsession-child-b", "chatsession-child-c"
+	svc.mu.Lock()
+	svc.subagents[childA] = parent.ID
+	svc.subagents[childB] = parent.ID
+	svc.subagents[grandchild] = childA
+	svc.mu.Unlock()
+	svc.appendMessages(childA,
+		model.ChatMessage{Role: model.ChatRoleUser, Content: "子A问", Timestamp: 5, TaskID: "ta1"},
+		model.ChatMessage{Role: model.ChatRoleAssistant, Content: "子A答", Timestamp: 25, TaskID: "ta2"})
+	svc.appendMessages(childB,
+		model.ChatMessage{Role: model.ChatRoleAssistant, Content: "子B答", Timestamp: 15, TaskID: "tb1"})
+	svc.appendMessages(grandchild,
+		model.ChatMessage{Role: model.ChatRoleAssistant, Content: "孙答", Timestamp: 30, TaskID: "tc1"})
+	// 投影在册但消息文件不存在：静默跳过不报错
+	svc.mu.Lock()
+	svc.subagents["chatsession-child-nomsg"] = parent.ID
+	svc.mu.Unlock()
+
+	got, err = svc.GetChatSession(parent.ID)
+	if err != nil {
+		t.Fatalf("GetChatSession 聚合: %v", err)
+	}
+	wantOrder := []struct{ content, sessionID string }{
+		{"子A问", childA}, {"父问", ""}, {"子B答", childB},
+		{"父答", ""}, {"子A答", childA}, {"孙答", grandchild},
+	}
+	if len(got.Messages) != len(wantOrder) {
+		t.Fatalf("聚合后消息数: got %d want %d: %+v", len(got.Messages), len(wantOrder), got.Messages)
+	}
+	for i, want := range wantOrder {
+		m := got.Messages[i]
+		if m.Content != want.content || m.SessionID != want.sessionID {
+			t.Errorf("完成序平铺[%d]: got (%s, sessionId=%q) want (%s, sessionId=%q)",
+				i, m.Content, m.SessionID, want.content, want.sessionID)
+		}
+	}
+
+	// 落盘面零改动：子消息文件不含 sessionId 键（omitempty 旧 JSON 形态）
+	raw, err := os.ReadFile(svc.messagesFilePath(childA))
+	if err != nil {
+		t.Fatalf("读子消息文件失败: %v", err)
+	}
+	if strings.Contains(string(raw), "sessionId") {
+		t.Errorf("子消息文件不得落 sessionId 来源标记: %s", raw)
+	}
+	// model 层 omitempty：无 SessionID 的消息序列化无该键（旧文件读回兼容）
+	if plain, merr := json.Marshal(model.ChatMessage{Role: model.ChatRoleUser, Content: "x", Timestamp: 1}); merr != nil {
+		t.Fatalf("marshal: %v", merr)
+	} else if strings.Contains(string(plain), "sessionId") {
+		t.Errorf("旧形态消息序列化不得含 sessionId 键: %s", plain)
+	}
+
+	// 投影清理后不再聚合（回到父消息原序原量）
+	svc.mu.Lock()
+	svc.clearSubagentProjectionLocked(parent.ID)
+	svc.mu.Unlock()
+	got, err = svc.GetChatSession(parent.ID)
+	if err != nil {
+		t.Fatalf("投影清理后 GetChatSession: %v", err)
+	}
+	if len(got.Messages) != len(parentMsgs) {
+		t.Fatalf("投影清理后消息数: got %d want %d", len(got.Messages), len(parentMsgs))
+	}
+	for i, want := range parentMsgs {
+		if got.Messages[i] != want {
+			t.Errorf("投影清理后逐字段不一致[%d]: got %+v want %+v", i, got.Messages[i], want)
+		}
+	}
+}
+
 // TestChatService_UpdateTitle_Delete 标题更新刷新活跃时间；删除移除索引与消息文件。
 func TestChatService_UpdateTitle_Delete(t *testing.T) {
 	svc, _ := newChatSvcForTest(t)

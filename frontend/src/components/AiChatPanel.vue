@@ -1564,9 +1564,33 @@ const onTaskDone = async (result) => {
 
 // ===== 工具授权审批弹窗（chat-approval:* 事件驱动） =====
 
-// 审批请求 FIFO 队列 + 串行处理（ElMessageBox 单实例，逐个弹窗应答）
+// 审批请求 FIFO 队列 + 串行处理（ElMessageBox 单实例，逐个弹窗应答）。
+// W6 按会话隔离调度：跨会话 FIFO 收敛为「会话内 FIFO、会话间按选中态调度」——
+// 只弹当前选中会话的审批，其他会话的请求滞留队列（不弹、不丢），切换会话时
+// 展示中弹窗程序性收起（不发任何应答），切回后重弹。后端按 requestId 应答，
+// 轮终态 settle 链路不受前端调度影响。
 const approvalQueue = ref([])
 const approvalBusy = ref(false)
+// 收起暂存标志：切走会话时经 ElMessageBox.close() 程序性关闭展示中弹窗，
+// 该 requestId 收到的 reject 'close' 视为收起而非拒绝——不发任何应答，请求放回
+// 队首待切回重弹。用户点右上角 X 关闭按钮同样 reject 'close' 但无此标志，仍按
+// 显式拒绝应答 deny（遮罩/Esc 已被 closeOnClickModal/closeOnPressEscape 禁用，
+// 'close' 只来自程序性收起与 X 按钮，两条路径可靠分流）。
+const collapsedApprovalRequestId = ref('')
+// 展示中请求（processApprovalQueue 从队首取项弹出时捕获，应答收尾清空）：收起
+// 标志与 watch 收起动作的比对基准恒为「此刻弹窗真正展示的请求」，而非队首——
+// 展示中请求可能已被 chat-approval:cancelled 撤出队列、队首漂移为其他会话的
+// 待弹项；按队首置标志会把收起标记错挂到从未展示的请求上：展示中请求的
+// 'close' 反落 deny 分支，陈旧标志又让后续弹出请求的点 X 被误判为收起（deny
+// 不发、弹窗瞬间重弹、轮次滞留 requires_action）。
+let displayedApprovalReq = null
+
+// 审批请求的展示归属会话：子会话审批载荷的 chatSessionId 为子会话 id，而子会话
+// 无独立会话入口（不可选中），经 subagentSessions 投影映射到父会话视图——公告恒
+// 先于子事件（emitChatTaskEvent 单点批次），请求到达前投影已填充；普通会话审批
+// chatSessionId 即自身。
+const approvalDisplaySession = (req) =>
+  aiChatStore.subagentSessions[req?.chatSessionId] || req?.chatSessionId || ''
 
 const onApprovalRequest = (req) => {
   if (!req?.requestId) return
@@ -1582,12 +1606,26 @@ const onApprovalCancelled = (ev) => {
   if (ev?.sourceSessionId) {
     ElMessage.info(`子会话 ${ev.sourceSessionId} 的工具授权已失效：${ev.reason || '任务已结束'}`)
   }
+  // W6 会话隔离调度：被撤项若占着滞留队首，撤除后需重新调度——否则排在后面的
+  // 当前会话请求将一直无人触发弹出（展示中收到 cancelled 时 busy 拦截，无副作用）
+  processApprovalQueue()
 }
 
 const processApprovalQueue = async () => {
   if (approvalBusy.value || !approvalQueue.value.length) return
-  approvalBusy.value = true
   const req = approvalQueue.value[0]
+  // 会话 + 目录双维门控（W6 目录感知扩展）：① 归属会话 === 当前选中会话；
+  // ② 归属会话属于当前目录的会话列表；③ 列表确属当前目录（首项 directoryId
+  // 比对）——目录切走后 loadChatSessions 异步重载完成前的窗口内，选中会话与
+  // 会话列表仍指旧目录，缺 ②③ 会在窗口态误放行重弹。任一不满足则队首整体
+  // 滞留（不弹、不丢、顺序不变），归属会话重新可见时由切换 watch 重弹。
+  const owned = approvalDisplaySession(req)
+  const listDirId = aiChatStore.chatSessions[0]?.directoryId
+  if (owned !== aiChatStore.selectedChatSessionId ||
+      (listDirId && listDirId !== aiChatStore.selectedChatDirectoryId) ||
+      !aiChatStore.chatSessions.some(s => s.id === owned)) return
+  approvalBusy.value = true
+  displayedApprovalReq = req
   const inputText = (() => {
     try {
       const json = JSON.stringify(req.input ?? {}, null, 2)
@@ -1609,11 +1647,32 @@ const processApprovalQueue = async () => {
       {
         confirmButtonText: '允许',
         cancelButtonText: '拒绝',
-        type: 'warning'
+        type: 'warning',
+        // 审批必须显式点「允许/拒绝」按钮应答：遮罩/Esc 误关会走 catch 分支
+        // 静默发送 deny（用户误触空白处即误拒绝子会话工具调用）。
+        // 删除类确认框（:614/:761/:1469）点遮罩取消属无意义动作，保持 EP 默认不放行。
+        closeOnClickModal: false,
+        closeOnPressEscape: false
       }
     )
     allowed = true
-  } catch {
+  } catch (reason) {
+    if (reason === 'close' && collapsedApprovalRequestId.value === req.requestId) {
+      // 切走会话的程序性收起：收起不是取消——不发任何应答。仍在队列的请求放回
+      // 队首（顺序不变）等切回重弹；已被 chat-approval:cancelled 撤出队列的展示
+      // 中请求无应答义务（轮终态 settle 链已自动拒绝），直接丢弃不回队，防僵尸
+      // 请求复活重弹。busy 复位后重新调度（此刻队首若属旧会话，门控自会拦住）。
+      collapsedApprovalRequestId.value = ''
+      displayedApprovalReq = null
+      if (approvalQueue.value.some(r => r.requestId === req.requestId)) {
+        approvalQueue.value = [req, ...approvalQueue.value.filter(r => r.requestId !== req.requestId)]
+      }
+      approvalBusy.value = false
+      processApprovalQueue()
+      return
+    }
+    // 用户点「拒绝」按钮（reject 'cancel'）或点 X 关闭按钮（无收起标志的 'close'）
+    // 均按显式拒绝应答 deny
     allowed = false
   }
   try {
@@ -1630,9 +1689,37 @@ const processApprovalQueue = async () => {
   } finally {
     approvalQueue.value = approvalQueue.value.filter(r => r.requestId !== req.requestId)
     approvalBusy.value = false
+    displayedApprovalReq = null
+    // 兜底清空收起标志：标志生命周期不得越过本次弹窗应答（busy 串行保证此刻
+    // 标志只可能属于本请求），防陈旧标志误吞后续请求的显式 X 关闭
+    collapsedApprovalRequestId.value = ''
     processApprovalQueue()
   }
 }
+
+// 会话/目录双切换调度（W6 目录感知扩展）：目录或会话任一变化都走「收起 + 重弹」
+// 调度——目录切换不重置选中会话（loadChatSessions 异步重载完成前选中会话仍指
+// 旧目录），仅盯会话会漏收（真机缺口：审批弹窗挡住目录浏览），故目录变化
+// **无条件**收起展示中弹窗（不等列表重载，防窗口态误判定）；会话变化按归属
+// 判定收起（切走）或放行重弹（切回归属会话，由 processApprovalQueue 门控）。
+// 收起不是取消：不发 chat-approval 应答，轮终态 chat-approval:cancelled 撤队列
+// 链路照常生效。收起目标恒为展示中请求（displayedApprovalReq 闭包捕获），队首
+// 漂移不影响——展示中请求即使已被 cancelled 撤出队列（弹窗按既有口径保留展示），
+// 切走也照样收起，且收起分支对已不在队列的请求不回队、不应答。
+watch(
+  [() => aiChatStore.selectedChatSessionId, () => aiChatStore.selectedChatDirectoryId],
+  ([selSession, selDir], [prevSession, prevDir]) => {
+    const dirChanged = selDir !== prevDir
+    const sessionChanged = selSession !== prevSession
+    if (approvalBusy.value && displayedApprovalReq &&
+        (dirChanged ||
+         (sessionChanged && approvalDisplaySession(displayedApprovalReq) !== selSession))) {
+      collapsedApprovalRequestId.value = displayedApprovalReq.requestId
+      ElMessageBox.close()
+    }
+    processApprovalQueue()
+  }
+)
 
 onMounted(() => {
   // 先同步注册事件监听再异步加载数据：保证卸载路径必能拿到全部 off 闭包

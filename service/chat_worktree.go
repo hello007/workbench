@@ -4,7 +4,9 @@ package service
 //
 // 边界（对齐任务 12-13-acp-p2-q1-worktree PRD 第 9 节）：
 //   - 每个子会话在 spawn 前创建一个基于父仓 HEAD 的 detached worktree，目录固定为
-//     <父仓根>/.worktree/<childSessionId>，经父仓 .git/info/exclude 本地忽略；
+//     <父仓根>/.worktree/<childSessionId>，经父仓 git info/exclude 本地忽略
+//     （普通仓为 .git/info/exclude，linked worktree 父仓经 commondir 定位
+//     common dir 的 info/exclude）；
 //   - 生命周期绑定子会话进程：spawn 失败回滚、进程退出（含 Kill/CloseAll 后的
 //     pump 收尾）幂等回收；轮次取消只 interrupt 轮次，不回收目录；
 //   - 创建失败明确报错（三个专属错误码），不静默降级为父子共享工作树；
@@ -108,7 +110,10 @@ func chatWorktreeRespawnRoot(cwd, sessionID string) string {
 
 // gitInfoExcludePath 定位 exclude 文件：普通仓取 <root>/.git/info/exclude；
 // worktree/submodule 的 .git 是文件时按 "gitdir: <path>" 重定向解析（相对路径
-// 以仓根为基准，与 service.resolveGitConfigPath 既有口径一致）。
+// 以仓根为基准，与 service.resolveGitConfigPath 既有口径一致）；linked worktree
+// 的私有 gitdir 带 commondir 指针（git 只读 common dir 的 info/exclude，不读
+// 私有 gitdir），经 chatGitCommonDir 定位 common dir；submodule 的 gitdir 即
+// 自身 common（无 commondir 文件），回落 gitdir 直定位。
 func gitInfoExcludePath(root string) (string, error) {
 	dotGit := filepath.Join(root, ".git")
 	fi, err := os.Stat(dotGit)
@@ -133,7 +138,30 @@ func gitInfoExcludePath(root string) (string, error) {
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(root, gitdir)
 	}
-	return filepath.Join(filepath.Clean(gitdir), "info", "exclude"), nil
+	gitdir = filepath.Clean(gitdir)
+	if commonDir := chatGitCommonDir(gitdir); commonDir != "" {
+		return filepath.Join(commonDir, "info", "exclude"), nil
+	}
+	return filepath.Join(gitdir, "info", "exclude"), nil
+}
+
+// chatGitCommonDir 读取 linked worktree 私有 gitdir 的 commondir 指针文件，返回
+// common dir 绝对路径（内容可为绝对或相对路径，相对路径以该 gitdir 为基准解析）。
+// 文件不存在（submodule 的 gitdir 即自身 common）或不可读/内容为空时返回空串，
+// 调用方回落 gitdir 直定位。
+func chatGitCommonDir(gitdir string) string {
+	data, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if err != nil {
+		return ""
+	}
+	common := strings.TrimSpace(string(data))
+	if common == "" {
+		return ""
+	}
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitdir, common)
+	}
+	return filepath.Clean(common)
 }
 
 // appendChatWorktreeExclude 幂等追加一行本地忽略规则：只改 .git/info/exclude，

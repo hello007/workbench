@@ -5,6 +5,7 @@ package service
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -185,10 +186,24 @@ func TestChatService_RespondChatSubagentQuestion(t *testing.T) {
 	if queued == nil || queued["sessionId"] != child || queued["chatSessionId"] != parent.ID || queued["requestId"] != requestID {
 		t.Errorf("应答轮事件父子/身份维度异常: %v", queued)
 	}
-	// 父会话消息文件不得新增 user 消息（应答只进子会话）
+	// 父会话消息文件不得新增 user 消息（应答只进子会话）。读取面聚合（DEF-5）后
+	// GetChatSession 会按投影并入子消息（带 sessionId 来源标记），落盘隔离改由
+	// 读取面「自有消息零污染」+ 消息文件直读双断言。
 	p, err := svc.GetChatSession(parent.ID)
-	if err != nil || len(p.Messages) != 0 {
-		t.Errorf("父会话消息不应被子会话应答污染: %+v err=%v", p, err)
+	if err != nil {
+		t.Fatalf("读取父会话失败: %v", err)
+	}
+	for _, m := range p.Messages {
+		if m.SessionID == "" {
+			t.Errorf("父会话自有消息不应被子会话应答污染: %+v", m)
+		}
+	}
+	rawParent, rerr := os.ReadFile(svc.messagesFilePath(parent.ID))
+	if rerr != nil && !os.IsNotExist(rerr) {
+		t.Fatalf("读父消息文件失败: %v", rerr)
+	}
+	if len(rawParent) > 0 && strings.Contains(string(rawParent), answer) {
+		t.Errorf("父会话消息文件不得被子会话应答写入: %s", rawParent)
 	}
 
 	// 重复应答被拒（已答标记隔离）
