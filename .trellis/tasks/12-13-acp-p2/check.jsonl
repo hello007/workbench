@@ -1,0 +1,5 @@
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核查门禁执行按阈值契约与排除规则（pty_windows.go 按文件名排除、前端 exclude wailsjs/**）"}
+{"file": "docs/spec/test-stability.md", "reason": "核查 C1 新增单测不引入固定端口/睡眠/mtime 时序依赖，辅助复用 util/testutil"}
+{"file": "docs/spec/ai-chat-service.md", "reason": "核查验收记录与 §11 契约口径一致，C1 实验结论回写不越界（不改四项落地段落既有契约）"}
+{"file": "docs/spec/e2e-testing.md", "reason": "核查 E2E 执行与语义锚纪律，验收记录不引用 nth(n)/waitForTimeout 类违规锚"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "核查 C2 复核证据覆盖 E_CHAT_WORKTREE_* 三码与 warning 分流断言"}

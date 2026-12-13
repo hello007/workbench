@@ -1,0 +1,10 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "§11 P2 四项落地契约、emitChatTaskEvent 单点、requestId+eventSeq 二维判别、workState/stopReason 口径、成本不变量与两项残余风险真相源（C1/C2 处置与口径回写依据）"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-scope/prd.md", "reason": "P2 六条硬边界与 Q1–Q4 优先级/验收口径上游结论（§6/7/9）"}
+{"file": ".trellis/tasks/archive/2026-12/12-11-acp-p2-q3-task-dag/prd.md", "reason": "Q3 DAG 契约与五类测试矩阵（串联场景 B①②观察点基准：waiting 零事件零目录、激活创建）"}
+{"file": ".trellis/tasks/archive/2026-12/12-12-acp-p2-q4-decision-gates/prd.md", "reason": "Q4 gate 零新增边界与七类测试矩阵（串联场景 B③审批观察点基准：requires_action、来源路由、父不可代答）"}
+{"file": ".trellis/tasks/archive/2026-12/12-13-acp-p2-q1-worktree/prd.md", "reason": "Q1 worktree 生命周期契约与七类测试矩阵（串联场景 B②④⑤观察点基准：目录创建、取消禁回收、进程退出回收；C1 补单测契约依据）"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "门禁阈值（后端四层/前端四指标）与 coverage-check.sh 脚本契约（A4/A6 执行与判读依据）"}
+{"file": "docs/spec/test-stability.md", "reason": "测试稳定性纪律：禁固定端口/sleep/mtime 时序（本机常驻 workbench.exe 端口注意；C1 新增单测须遵守）"}
+{"file": "docs/spec/e2e-testing.md", "reason": "E2E 纪律：fixtures 引入、mock 单一数据源、禁 waitForTimeout/nth(n)、语义锚（A7 执行与判读参照）"}
+{"file": "docs/spec/logging-and-errors.md", "reason": "错误码三处同步与 warning 分流（C2 复核 E_CHAT_WORKTREE_* 断言在册的参照口径）"}
+{"file": "docs/spec/cross-layer-contracts.md", "reason": "契约零改动复核基准：wailsjs 三处同步规则、SaveJSON 原子写、具名 string 禁令（验收断言基线之一）"}
