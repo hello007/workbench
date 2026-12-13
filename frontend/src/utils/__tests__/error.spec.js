@@ -131,6 +131,25 @@ describe('error', () => {
     })
   })
 
+  describe('worktree 隔离错误码登记（ACP P2 Q1）', () => {
+    it('三码取值与后端一致', () => {
+      expect(ErrorCode.ChatWorktreeCreateFailed).toBe('E_CHAT_WORKTREE_CREATE_FAILED')
+      expect(ErrorCode.ChatWorktreeRemoveFailed).toBe('E_CHAT_WORKTREE_REMOVE_FAILED')
+      expect(ErrorCode.ChatWorktreeNotGitRepo).toBe('E_CHAT_WORKTREE_NOT_GIT_REPO')
+    })
+
+    it('三码均为预期拒绝类（进 WARNING_CODES），handleError 走 warning 分流不拼前缀', () => {
+      handleError('委派失败: ', { code: ErrorCode.ChatWorktreeCreateFailed, message: '创建 worktree 失败' })
+      handleError('清理失败: ', { code: ErrorCode.ChatWorktreeRemoveFailed, message: '回收 worktree 失败' })
+      handleError('委派失败: ', { code: ErrorCode.ChatWorktreeNotGitRepo, message: '父会话目录不是 Git 仓库' })
+      expect(ElMessage.warning).toHaveBeenCalledTimes(3)
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(1, '创建 worktree 失败')
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(2, '回收 worktree 失败')
+      expect(ElMessage.warning).toHaveBeenNthCalledWith(3, '父会话目录不是 Git 仓库')
+      expect(ElMessage.error).not.toHaveBeenCalled()
+    })
+  })
+
   describe('IP 封禁域新增错误码登记（连接管控八期）', () => {
     it('E_IP_BAN_CIDR_INVALID / E_IP_BAN_CIDR_WHITELISTED 取值与后端一致', () => {
       expect(ErrorCode.IPBanCidrInvalid).toBe('E_IP_BAN_CIDR_INVALID')

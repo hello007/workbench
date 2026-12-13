@@ -167,7 +167,8 @@ type chatTurnRuntime struct {
 type chatSessionRuntime struct {
 	chatSessionID      string
 	eventChatSessionID string // 事件投影父会话 id：普通会话空（等价自身），子会话为父会话 id
-	cwd                string // 会话工作目录快照（transcript 定位等启动后消费）
+	cwd                string // 会话工作目录快照（transcript 定位等启动后消费；子会话为独占 worktree 路径）
+	worktreePath       string // P2 Q1：子会话独占 worktree 路径（普通会话恒空）；进程退出收尾时摘除并回收
 	permissionMode     string // spawn 参数快照
 	modelName          string // spawn 参数快照
 	launcher           string // spawn 参数快照（启动命令配置；空 = 默认 claude）
@@ -235,6 +236,7 @@ type ChatService struct {
 	eventEmitMu       sync.Mutex                       // chat-task:* 发射批次串行锁：公告与原事件连续投递，并发调用不得插队
 	procSem           chan struct{}                    // 进程槽位（缓冲 = chatMaxConcurrent），spawn 时非阻塞获取、进程退出归还
 	processFactory    chatProcessFactory               // 子进程工厂（测试注入 fake）
+	worktreeManager   chatWorktreeManager              // P2 Q1 子会话 worktree 生命周期（测试注入 fake，生产为真实 git 实现）
 	mcpIPCs           map[string]*chatMcpIPCServer     // P1 本地 MCP bridge 回环端点（父会话 id → 端点，懒启动，跨会话不串）
 	// delegationEnabled P1 委派工具面开关：仅生产装配打开；测试默认关闭，
 	// 不启动 IPC 监听（防 goleak 门禁拦截无 close 的存量测试）。
@@ -269,6 +271,7 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 		eventSeqs:         make(map[string]int),
 		procSem:           make(chan struct{}, chatMaxConcurrent),
 		processFactory:    newExecChatProcess,
+		worktreeManager:   newGitChatWorktreeManager(),
 		mcpIPCs:           make(map[string]*chatMcpIPCServer),
 		historySvc:        NewAiTaskHistoryService(filepath.Dir(dataDir)),
 		idleTimeout:       chatIdleTimeout,
@@ -282,6 +285,14 @@ func NewChatService(ctx context.Context, dataDir string) *ChatService {
 // setProcessFactory 注入进程工厂（测试用，生产走构造默认值）。
 func (s *ChatService) setProcessFactory(f chatProcessFactory) {
 	s.processFactory = f
+}
+
+// setWorktreeManager 注入 worktree 生命周期实现（测试用，生产走构造默认值）。
+// fake 只造精确 childID 目录，不代表共享树降级；真实实现创建/回收均经 git。
+func (s *ChatService) setWorktreeManager(m chatWorktreeManager) {
+	if m != nil {
+		s.worktreeManager = m
+	}
 }
 
 // EnableDelegation 打开 P1 委派工具面（仅生产装配调用）。打开后首个会话进程
@@ -1158,6 +1169,11 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 	// 内部持锁，须在下方 s.mu.Lock 前调用）
 	launcher := strings.TrimSpace(s.GetChatSettings().Launcher)
 
+	// P2 Q1：子会话进程退出后独占 worktree 已回收，sess.Cwd 仍是该路径；
+	// respawn 须按同一创建契约重建，不能拿已删除目录直接 spawn。
+	spawnCwd := sess.Cwd
+	var wtPath string
+
 	s.mu.Lock()
 	rt := s.sessions[chatSessionID]
 	if rt != nil && (rt.permissionMode != permissionMode || rt.modelName != modelName || rt.launcher != launcher) && rt.executing == nil && len(rt.queue) == 0 {
@@ -1178,16 +1194,43 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 			return "", model.NewAppError(model.ErrCodeChatProcessLimit,
 				fmt.Sprintf("同时活跃的对话进程已达上限（%d），请等待其他会话空闲后再发送", chatMaxConcurrent))
 		}
-		rt = &chatSessionRuntime{
-			chatSessionID:   chatSessionID,
-			cwd:             sess.Cwd,
-			permissionMode:  permissionMode,
-			modelName:       modelName,
-			launcher:        launcher,
-			claudeSessionID: sess.ClaudeSessionID, // 预载会话元数据：respawn 自动 --resume；空 = claude 会话首条消息
-			lastActive:      time.Now(),
+		// 仅首次创建的调用方负责建目录；并发双检避免重复 git worktree add。
+		respawnRoot := ""
+		if rt == nil {
+			respawnRoot = chatWorktreeRespawnRoot(sess.Cwd, chatSessionID)
 		}
-		s.sessions[chatSessionID] = rt
+		if respawnRoot != "" {
+			s.mu.Unlock()
+			created, wtErr := s.worktreeManager.Create(respawnRoot, chatSessionID)
+			s.mu.Lock()
+			if wtErr != nil {
+				<-s.procSem
+				s.mu.Unlock()
+				return "", wtErr
+			}
+			spawnCwd, wtPath = created, created
+			if cur := s.sessions[chatSessionID]; cur != nil {
+				// 并发下另一路径已建好 rt：本轮登记的目录无人接管，回收并沿用既有 rt。
+				s.mu.Unlock()
+				s.removeChatWorktree(created)
+				s.mu.Lock()
+				rt = s.sessions[chatSessionID]
+			}
+		}
+		if rt == nil {
+			rt = &chatSessionRuntime{
+				chatSessionID:      chatSessionID,
+				eventChatSessionID: s.subagents[chatSessionID], // 子会话 respawn 保留父子事件投影
+				cwd:                spawnCwd,
+				worktreePath:       wtPath,
+				permissionMode:     permissionMode,
+				modelName:          modelName,
+				launcher:           launcher,
+				claudeSessionID:    sess.ClaudeSessionID, // 预载会话元数据：respawn 自动 --resume；空 = claude 会话首条消息
+				lastActive:         time.Now(),
+			}
+			s.sessions[chatSessionID] = rt
+		}
 	}
 	turn := &chatTurnRuntime{
 		id:            newChatTaskID(),
@@ -1213,7 +1256,7 @@ func (s *ChatService) RunChat(chatSessionID, prompt, permissionMode, modelName s
 		launchName, launchPrefix, resolveErr := chatCommandResolver(rt.launcher)
 		var spawnErr error
 		if resolveErr == nil {
-			spawnErr = s.spawnSessionProcess(rt, sess.Cwd, launchName, launchPrefix)
+			spawnErr = s.spawnSessionProcess(rt, spawnCwd, launchName, launchPrefix)
 		}
 		if resolveErr != nil || spawnErr != nil {
 			// 启动失败：摘注册表、归还槽位；调用方本轮同步报错（不发 done，
@@ -2244,7 +2287,12 @@ func (s *ChatService) sessionProcessExit(rt *chatSessionRuntime) {
 	}
 	cancel := rt.cancel
 	eventChatSessionID, eventSessionID := chatRuntimeEventSessionIDs(rt)
+	// P2 Q1：进程终止收尾唯一回收点（自然退出 / Kill / CloseAll 均收敛到 pump defer）。
+	// 锁内摘除路径保证并发重复收尾只有一方执行 git remove。
+	worktreePath := rt.worktreePath
+	rt.worktreePath = ""
 	s.mu.Unlock()
+	s.removeChatWorktree(worktreePath)
 
 	const exitErr = "对话进程已退出，排队任务未执行"
 	for _, t := range queued {

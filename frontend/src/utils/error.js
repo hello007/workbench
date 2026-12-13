@@ -24,6 +24,9 @@ export const ErrorCode = Object.freeze({
   ChatDelegateConflict: 'E_CHAT_DELEGATE_CONFLICT', // 同一 requestId 的委派参数与既有工作冲突（warning）
   ChatDelegateNotFound: 'E_CHAT_DELEGATE_NOT_FOUND', // 按 requestId / childSessionId 查无委派工作（warning，含子会话问题应答失效）
   ChatDelegateCycle: 'E_CHAT_DELEGATE_CYCLE', // task DAG 的 dependsOn 声明成环，登记即拒绝（warning，修正依赖后可重试）
+  ChatWorktreeCreateFailed: 'E_CHAT_WORKTREE_CREATE_FAILED', // 子会话 worktree 创建失败，委派不 spawn 不降级（warning）
+  ChatWorktreeRemoveFailed: 'E_CHAT_WORKTREE_REMOVE_FAILED', // 子会话 worktree 回收失败，仅日志告警不改终态（warning）
+  ChatWorktreeNotGitRepo: 'E_CHAT_WORKTREE_NOT_GIT_REPO', // 父会话工作目录不是 Git 仓库，拒绝委派（warning）
   // 进程管理域错误码（工具箱·进程管理：端口/关键字查进程 + 停止/强杀），
   // 取值与 model/app_error.go Process 域段一致。
   ProcessEnumFailed: 'E_PROCESS_ENUM_FAILED', // 进程枚举命令执行失败（error）
@@ -122,6 +125,9 @@ const WARNING_CODES = new Set([
   ErrorCode.ChatDelegateConflict,
   ErrorCode.ChatDelegateNotFound,
   ErrorCode.ChatDelegateCycle,
+  ErrorCode.ChatWorktreeCreateFailed,
+  ErrorCode.ChatWorktreeRemoveFailed,
+  ErrorCode.ChatWorktreeNotGitRepo,
   ErrorCode.ChatEmptyPrompt,
   ErrorCode.ProcessEnumTimeout,
   ErrorCode.ProcessNotFound,

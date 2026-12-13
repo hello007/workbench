@@ -100,6 +100,9 @@ type AppError struct {
 | `ErrCodeChatDelegateConflict` | `E_CHAT_DELEGATE_CONFLICT` | AI 对话委派 | warning（同一 `requestId` 重试但委派参数与既有工作冲突，`service/chat_delegation.go` 的 `delegateTask` 在幂等表命中且参数不一致时返回；不新建子任务。2026-12-10 P1 阶段 7 三处同步落地。槽位触顶复用 `E_CHAT_PROCESS_LIMIT`，不另设重复码） |
 | `ErrCodeChatDelegateNotFound` | `E_CHAT_DELEGATE_NOT_FOUND` | AI 对话委派 | warning（按 `requestId` 或 `childSessionId` 查无委派工作，`task_status`/`task_cancel` 的 `lookupDelegationLocked` 未命中返回；`RespondChatSubagentQuestion` 的子会话/问题/任务失效分支亦复用本码。2026-12-10 P1 阶段 7 三处同步落地） |
 | `ErrCodeChatDelegateCycle` | `E_CHAT_DELEGATE_CYCLE` | AI 对话委派（P2 task DAG） | warning（节点 `dependsOn` 声明与既有依赖边形成有向环，`service/chat_delegation.go` 登记时 DFS 检出即拒——不写注册表、不 spawn、不发事件、不占进程槽位；2026-12-12 P2 Q3 三处同步落地） |
+| `ErrCodeChatWorktreeCreateFailed` | `E_CHAT_WORKTREE_CREATE_FAILED` | AI 对话委派（P2 Q1 worktree 隔离） | warning（`service/chat_worktree.go` 定位父仓/exclude 写入/`git worktree add --detach` 任一步失败返回；`delegateTaskInternal` 不 spawn、不发 `chat-task:*`、不降级共享树，主工作树保留；2026-12-13 三处同步落地） |
+| `ErrCodeChatWorktreeRemoveFailed` | `E_CHAT_WORKTREE_REMOVE_FAILED` | AI 对话委派（P2 Q1 worktree 隔离） | warning（`git worktree remove --force` 失败，`removeChatWorktree` 仅 Warn + prune 兜底，不改事件与终态；2026-12-13 三处同步落地） |
+| `ErrCodeChatWorktreeNotGitRepo` | `E_CHAT_WORKTREE_NOT_GIT_REPO` | AI 对话委派（P2 Q1 worktree 隔离） | warning（父会话 cwd 为空/非 Git 仓，`git rev-parse --show-toplevel` 失败即拒；2026-12-13 三处同步落地） |
 | `ErrCodeAssetsCancelled` | `E_ASSETS_CANCELLED` | 素材管理 | warning（素材扫描被用户取消，中性提示非 error；2026-10-13 素材管理 MVP 新增，`ErrAssetsCancelled` sentinel 承载，`mapAssetsCancelError` 统一映射，对齐 `E_GIT_CANCELLED` 模式） |
 | `ErrCodeAssetsLibNotFound` | `E_ASSETS_LIB_NOT_FOUND` | 素材管理 | error（素材库不存在或已删除、前端列表过期，引导刷新库列表） |
 | `ErrCodeAssetsScanInProgress` | `E_ASSETS_SCAN_IN_PROGRESS` | 素材管理 | warning（该素材库已有扫描进行中，本次拒绝，可稍后重试；`tryLockScan` TryLock 互斥拒绝时返回，`DeleteLibrary` 复用同锁与在途扫描互斥） |

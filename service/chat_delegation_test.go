@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -255,8 +256,10 @@ func TestDelegateTask_SpawnsIndependentChildRuntime(t *testing.T) {
 	if rt.claudeSessionID != "" {
 		t.Errorf("子会话不得预载父 claude session（--resume）: %q", rt.claudeSessionID)
 	}
-	if rt.cwd != sess.Cwd {
-		t.Errorf("cwd: got %q want %q", rt.cwd, sess.Cwd)
+	// Q1 worktree 隔离：子 cwd 为独占 worktree，父会话 cwd 保持不变。
+	// fake manager 在 sess.Cwd（"C:/proj/parent"）下按精确 childID 建目录。
+	if want := filepath.Join(sess.Cwd, chatWorktreeDirName, r.ChildSessionID); rt.cwd != want {
+		t.Errorf("cwd: got %q want %q", rt.cwd, want)
 	}
 	if turn == nil || turn.chatSessionID != r.ChildSessionID || turn.prompt == "" {
 		t.Fatalf("子轮次未注册或归属错误: %+v", turn)

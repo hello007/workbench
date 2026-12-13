@@ -552,10 +552,27 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 	}
 
 	childID := newChatDelegateSessionID()
+	// P2 Q1：spawn 前唯一创建点。真实实现经 git worktree add --detach <父仓根>/.worktree/<childID> HEAD，
+	// 失败明确报错、不 spawn、不发事件、不降级共享树；DAG 激活复用 delegateTaskInternal
+	// 这条路径，不存在第二套创建分支。调用方持 s.mu，与 git 调用串行。
+	worktreePath, wtErr := s.worktreeManager.Create(cwd, childID)
+	if wtErr != nil {
+		<-s.procSem // 尚未构造 rt，直接归还槽位（不经过 semRelease）
+		// 记录原 status 仅供判断，rec/dag 统一转 failed（幂等表与 DAG 节点同状态）。
+		rec.status = chatDelegationFailed
+		rec.errMsg = wtErr.Error()
+		if node := s.dagNodes[requestID]; node != nil {
+			node.status = chatDelegationFailed
+		}
+		result := delegationResult(rec)
+		s.mu.Unlock()
+		return result
+	}
 	rt := &chatSessionRuntime{
 		chatSessionID:      childID,
 		eventChatSessionID: chatSessionID, // 事件投影父会话（子轮次事件走 emitChatTaskEvent 二维）
-		cwd:                cwd,
+		cwd:                worktreePath,  // 子会话工作目录恒为独占 worktree
+		worktreePath:       worktreePath,
 		permissionMode:     settings.PermissionMode,
 		modelName:          settings.ModelName,
 		launcher:           settings.Launcher,
@@ -576,7 +593,7 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 	launchName, launchPrefix, resolveErr := chatCommandResolver(rt.launcher)
 	var spawnErr error
 	if resolveErr == nil {
-		spawnErr = s.spawnSessionProcess(rt, cwd, launchName, launchPrefix)
+		spawnErr = s.spawnSessionProcess(rt, worktreePath, launchName, launchPrefix)
 	}
 	if resolveErr != nil || spawnErr != nil {
 		// 启动失败：摘注册表/轮次、归还槽位、幂等记录写 failed。
@@ -588,6 +605,8 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 		delete(s.eventSeqs, taskID)
 		rt.queue = nil
 		rt.semRelease.Do(func() { <-s.procSem })
+		// P2 Q1：创建成功但 spawn 失败，出锁回收独占目录（幂等，失败仅 Warn）。
+		rt.worktreePath = ""
 		failErr := resolveErr
 		if failErr == nil {
 			failErr = fmt.Errorf("启动子会话进程失败: %w", spawnErr)
@@ -599,6 +618,7 @@ func (s *ChatService) delegateTaskInternal(ctx context.Context, chatSessionID st
 		}
 		result := delegationResult(rec)
 		s.mu.Unlock()
+		s.removeChatWorktree(worktreePath)
 		return result
 	}
 

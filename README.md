@@ -257,7 +257,7 @@ WorkBench 基于 **Wails + Vue 3** 构建，前后端同仓：Go 负责文件系
   - 纯文本模板（本目录 / 全局两组 + 管理弹窗增删改，点击整段填入输入框可再修改）。
   - 执行配置持久化记忆：权限模式六档（default / acceptEdits / plan / auto / dontAsk / bypassPermissions）、模型选择、启动命令（PATH 候选 + 指定 exe 路径，需兼容 claude headless 协议）。
   - 后端 ChatService 独立持久化 `data/ai_chat/`（会话 / 消息 / 目录 / 模板 / 配置），provider 接口预留多 CLI 接入。
-  - **对话内委派（阶段 1–2 后端基础设施 + 阶段 6 前端接入）** — AI 对话的 `claude` 进程经 `--mcp-config` 接入本地 stdio MCP bridge，暴露 `delegate_task` / `task_status` / `task_cancel` 三个工具：模型可发起独立子会话处理拆分出的子任务，子会话复用既有进程槽位与空闲回收，不继承父会话上下文；父轮取消仅级联「排队中或待审批」的直接子任务，孙辈继续运行。委派以调用方稳定 `requestId` 做内存幂等：同参重试返回同一工作、参数冲突返回 `E_CHAT_DELEGATE_CONFLICT`、查无返回 `E_CHAT_DELEGATE_NOT_FOUND`、槽位触顶返回 `E_CHAT_PROCESS_LIMIT`。前端已接入事件二维判别、子会话来源展示与子会话问题 / 审批来源闭环；子任务成本仅子卡片展示，父会话与 M4 统计不累加子成本；输入底栏「委派」按钮与 `/delegate` 斜杠补全为委派快捷入口，仅插入意图前缀并聚焦输入框，任务正文由用户补齐后走常规发送链路；在途子会话更新按来源分桶展示（带 `data-session-id` / `data-parent-session-id` 语义锚），定型后的子会话消息带来源标签。
+  - **对话内委派（阶段 1–2 后端基础设施 + 阶段 6 前端接入）** — AI 对话的 `claude` 进程经 `--mcp-config` 接入本地 stdio MCP bridge，暴露 `delegate_task` / `task_status` / `task_cancel` 三个工具：模型可发起独立子会话处理拆分出的子任务，子会话复用既有进程槽位与空闲回收，不继承父会话上下文；父轮取消仅级联「排队中或待审批」的直接子任务，孙辈继续运行。委派以调用方稳定 `requestId` 做内存幂等：同参重试返回同一工作、参数冲突返回 `E_CHAT_DELEGATE_CONFLICT`、查无返回 `E_CHAT_DELEGATE_NOT_FOUND`、槽位触顶返回 `E_CHAT_PROCESS_LIMIT`。前端已接入事件二维判别、子会话来源展示与子会话问题 / 审批来源闭环；子任务成本仅子卡片展示，父会话与 M4 统计不累加子成本；在途子会话更新按来源分桶展示（带 `data-session-id` / `data-parent-session-id` 语义锚），定型后的子会话消息带来源标签。**子会话 worktree 隔离（ACP P2 Q1）**：每个委派子会话在 spawn 前独占创建 `<父仓根>/.worktree/<子会话ID>`（基于父仓 HEAD、经 `.git/info/exclude` 本地忽略），父子工作树路径互不污染；进程退出或 spawn 失败时自动回收，创建失败明确报错且不降级共享树；取消仅中断轮次，worktree 随进程最终退出释放。
 
 ### 终端与交互
 

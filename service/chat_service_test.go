@@ -293,6 +293,81 @@ func wireFakeFactory(svc *ChatService, makeFake func() *fakeChatProcess) *[]*fak
 	return fakes
 }
 
+// fakeChatWorktreeManager worktree 生命周期测试替身：只在精确 childID 路径上建/删
+// 空目录（不递归删、不建 git 元数据），生产实现仍是 gitChatWorktreeManager；
+// 需要真实验证 git worktree 的用例显式 setWorktreeManager(newGitChatWorktreeManager())。
+type fakeChatWorktreeManager struct {
+	fallbackRoot string
+	mu           sync.Mutex
+	created      map[string]string
+	removed      []string
+	createErr    error
+	removeErr    error
+	removeHook   func(path string)
+}
+
+func newFakeChatWorktreeManager(t *testing.T) *fakeChatWorktreeManager {
+	t.Helper()
+	return &fakeChatWorktreeManager{
+		fallbackRoot: t.TempDir(),
+		created:      make(map[string]string),
+	}
+}
+
+func (m *fakeChatWorktreeManager) Create(parentCwd, childID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.createErr != nil {
+		return "", m.createErr
+	}
+	root := m.fallbackRoot
+	if parentCwd != "" {
+		root = parentCwd
+	}
+	path := filepath.Join(root, chatWorktreeDirName, childID)
+	if _, exists := m.created[path]; exists {
+		return "", fmt.Errorf("worktree 已存在: %s", path)
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return "", err
+	}
+	m.created[path] = childID
+	return path, nil
+}
+
+func (m *fakeChatWorktreeManager) Remove(path string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.removed = append(m.removed, path)
+	if m.removeHook != nil {
+		m.removeHook(path)
+	}
+	if m.removeErr != nil {
+		return m.removeErr
+	}
+	// fake 只造空目录，精确路径单目录删除（禁 os.RemoveAll）。
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	}
+	return os.Remove(path)
+}
+
+func (m *fakeChatWorktreeManager) paths() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, 0, len(m.created))
+	for path := range m.created {
+		out = append(out, path)
+	}
+	return out
+}
+
+func (m *fakeChatWorktreeManager) removals() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.removed...)
+}
+
 // newChatSvcForTest 构造指向临时目录、事件捕获注入完成的 ChatService。
 func newChatSvcForTest(t *testing.T) (*ChatService, *capturedSink) {
 	t.Helper()
@@ -302,6 +377,7 @@ func newChatSvcForTest(t *testing.T) (*ChatService, *capturedSink) {
 	chatCommandResolver = func(launcher string) (string, []string, error) { return "claude", nil, nil }
 	t.Cleanup(func() { chatCommandResolver = orig })
 	svc := NewChatService(context.Background(), filepath.Join(t.TempDir(), "ai_chat"))
+	svc.setWorktreeManager(newFakeChatWorktreeManager(t))
 	sink := newCapturedSink()
 	svc.SetEventSink(sink)
 	return svc, sink

@@ -77,6 +77,10 @@ const (
 	ErrCodeChatDelegateNotFound = "E_CHAT_DELEGATE_NOT_FOUND" // 按 requestId / childSessionId 查无委派工作（warning）
 	// P2 DAG 依赖域（须同步 frontend/src/utils/error.js ErrorCode/WARNING_CODES）
 	ErrCodeChatDelegateCycle = "E_CHAT_DELEGATE_CYCLE" // dependsOn 声明形成有向环，登记即拒绝、零 spawn 零事件（warning）
+	// P2 worktree 隔离域（须同步 frontend/src/utils/error.js ErrorCode/WARNING_CODES）
+	ErrCodeChatWorktreeCreateFailed = "E_CHAT_WORKTREE_CREATE_FAILED" // 子会话 worktree 创建失败：不 spawn、不发事件、不降级共享树（warning）
+	ErrCodeChatWorktreeRemoveFailed = "E_CHAT_WORKTREE_REMOVE_FAILED" // 子会话 worktree 回收失败：仅 Warn + prune 兜底，不改终态与事件（warning）
+	ErrCodeChatWorktreeNotGitRepo   = "E_CHAT_WORKTREE_NOT_GIT_REPO"  // 父会话工作目录不是 Git 仓库，拒绝委派（warning）
 
 	// 进程管理域（工具箱·进程管理）
 	ErrCodeProcessEnumFailed   = "E_PROCESS_ENUM_FAILED"   // 进程枚举命令执行失败（error）
