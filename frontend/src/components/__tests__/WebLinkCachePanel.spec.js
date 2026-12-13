@@ -72,7 +72,9 @@ vi.mock('@element-plus/icons-vue', () => {
     Check: stub('Check'),
     Box: stub('Box'),
     Star: stub('Star'),
-    Delete: stub('Delete')
+    Delete: stub('Delete'),
+    Menu: stub('Menu'),
+    Grid: stub('Grid')
   }
 })
 
@@ -176,6 +178,18 @@ const stubs = {
     props: ['modelValue', 'title', 'width', 'appendToBody', 'closeOnClickModal'],
     emits: ['update:modelValue', 'opened'],
     // 真机 EP 的 opened 在打开动画结束后触发；桩延后一 tick 等弹窗内容渲染完
+    watch: {
+      modelValue(value, old) {
+        if (value && !old) this.$nextTick(() => this.$emit('opened'))
+      }
+    }
+  },
+  // el-drawer 桩：与 el-dialog 同款 v-if + opened 延后一 tick 形态；真机点击
+  // 遮罩自动关闭由 EP 默认行为承载，桩只覆盖组件侧契约面（字段渲染/操作回调）。
+  'el-drawer': {
+    template: `<div v-if="modelValue" class="stub-drawer"><div class="drawer-title">{{ title }}</div><slot /></div>`,
+    props: ['modelValue', 'title', 'size', 'appendToBody', 'closeOnClickModal'],
+    emits: ['update:modelValue', 'opened'],
     watch: {
       modelValue(value, old) {
         if (value && !old) this.$nextTick(() => this.$emit('opened'))
@@ -945,5 +959,212 @@ describe('WebLinkCachePanel 虚拟目录树展开面（真实 el-tree）', () =>
     expect(wrapper.vm.expandedKeys).not.toContain('dev/api')
     expect(wrapper.vm.expandedKeys).not.toContain('dev/ops')
     expect(wrapper.vm.expandedKeys).not.toContain('dev/ops/sub')
+  })
+})
+
+// 目录宽度拖拽：宽度值在组件 setup 时读 localStorage（合法区间内取整，脏值
+// 回落默认 208），拖拽期间 window mousemove/mouseup、松手持久化。localStorage
+// 每用例清理防跨用例污染（真实 EP mount 组与本组共享 window 环境）。
+describe('WebLinkCachePanel 目录宽度拖拽', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.localStorage.clear()
+    mocks.list.mockResolvedValue(sampleLinks)
+    mocks.favorites.mockResolvedValue([])
+    mocks.listFolders.mockResolvedValue([])
+  })
+
+  it('无持久化值时默认 208px', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 208px')
+  })
+
+  it('localStorage 合法值生效，脏值回落默认', async () => {
+    window.localStorage.setItem('webLink.sidebarWidth', '300')
+    let wrapper = await mountPanel()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 300px')
+    wrapper.unmount()
+
+    window.localStorage.setItem('webLink.sidebarWidth', '50')
+    wrapper = await mountPanel()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 208px')
+    wrapper.unmount()
+
+    window.localStorage.setItem('webLink.sidebarWidth', 'not-a-number')
+    wrapper = await mountPanel()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 208px')
+  })
+
+  // jsdom 不实现 MouseEvent.clientX（构造参数被忽略恒 0），经 defineProperty 注入
+  const fireMouseEvent = (element, type, clientX) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clientX', { value: clientX })
+    element.dispatchEvent(event)
+  }
+  const fireWindowMouseMove = (clientX) => {
+    const event = new MouseEvent('mousemove')
+    Object.defineProperty(event, 'clientX', { value: clientX })
+    window.dispatchEvent(event)
+  }
+
+  it('mousedown + mousemove 更新宽度，mouseup 持久化并摘除监听', async () => {
+    const wrapper = await mountPanel()
+    const bar = wrapper.find('.folder-resize-bar')
+    fireMouseEvent(bar.element, 'mousedown', 100)
+    fireWindowMouseMove(200)
+    await nextTick()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 308px')
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    expect(window.localStorage.getItem('webLink.sidebarWidth')).toBe('308')
+    // 松手后监听已摘除：再发 mousemove 宽度不再变化
+    fireWindowMouseMove(900)
+    await nextTick()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 308px')
+  })
+
+  it('拖拽宽度双向钳制 160/420', async () => {
+    const wrapper = await mountPanel()
+    const bar = wrapper.find('.folder-resize-bar')
+    fireMouseEvent(bar.element, 'mousedown', 500)
+    fireWindowMouseMove(-400)
+    await nextTick()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 160px')
+    fireWindowMouseMove(2000)
+    await nextTick()
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 420px')
+    window.dispatchEvent(new MouseEvent('mouseup', {}))
+    expect(window.localStorage.getItem('webLink.sidebarWidth')).toBe('420')
+  })
+
+  it('双击恢复默认宽度并持久化', async () => {
+    window.localStorage.setItem('webLink.sidebarWidth', '380')
+    const wrapper = await mountPanel()
+    await wrapper.find('.folder-resize-bar').trigger('dblclick')
+    expect(wrapper.find('.folder-sidebar').attributes('style')).toContain('width: 208px')
+    expect(window.localStorage.getItem('webLink.sidebarWidth')).toBe('208')
+  })
+})
+
+// 视图切换与卡片：默认列表视图（既有形态与 E2E 锚不变）；卡片视图渲染必要
+// 信息字段，操作按钮行 @click.stop 拦截冒泡（卡片主体 @click 单入口开详情，
+// 禁 mousedown+click 双绑——本组不触发 mousedown 即验证行为面）。
+describe('WebLinkCachePanel 视图切换与卡片视图', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.localStorage.clear()
+    mocks.list.mockResolvedValue(sampleLinks)
+    mocks.favorites.mockResolvedValue([])
+    mocks.listFolders.mockResolvedValue([])
+    mocks.confirm.mockResolvedValue(true)
+    mocks.remove.mockResolvedValue(null)
+  })
+
+  it('默认列表视图：无卡片网格', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.find('.link-item').exists()).toBe(true)
+    expect(wrapper.find('.link-card-grid').exists()).toBe(false)
+  })
+
+  it('切换卡片视图：渲染卡片网格且保留 data-web-link-id 锚', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="view-card"]').trigger('click')
+    expect(wrapper.find('.link-card-grid').exists()).toBe(true)
+    expect(wrapper.find('.link-item').exists()).toBe(false)
+    // E2E 锚同构：两种视图下 [data-web-link-id] 均可定位
+    expect(wrapper.find('[data-web-link-id="l1"].link-card').exists()).toBe(true)
+    const card = wrapper.find('[data-web-link-id="l1"]')
+    expect(card.find('.card-title').text()).toBe('接口文档')
+    expect(card.find('.card-url').text()).toBe('https://example.com/api')
+    expect(card.findAll('.card-tags .link-tag').map(t => t.text())).toEqual(['后端', '文档'])
+    expect(card.find('.card-foot .link-open-count').text()).toContain('打开 0 次')
+  })
+
+  it('卡片操作按钮点击不冒泡开详情（删除流程走通）', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="view-card"]').trigger('click')
+    await wrapper.find('[data-web-link-id="l1"] [data-action="delete"]').trigger('click')
+    expect(mocks.confirm).toHaveBeenCalled()
+    expect(mocks.remove).toHaveBeenCalledWith('l1')
+    // 冒泡被拦截：详情抽屉未打开
+    expect(wrapper.find('.stub-drawer').exists()).toBe(false)
+  })
+
+  it('点击卡片主体打开详情抽屉', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="view-card"]').trigger('click')
+    await wrapper.find('[data-web-link-id="l1"]').trigger('click')
+    expect(wrapper.find('.stub-drawer').exists()).toBe(true)
+  })
+
+  it('切回列表视图：卡片网格消失', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="view-card"]').trigger('click')
+    expect(wrapper.find('.link-card-grid').exists()).toBe(true)
+    await wrapper.find('[data-action="view-list"]').trigger('click')
+    expect(wrapper.find('.link-card-grid').exists()).toBe(false)
+    expect(wrapper.find('.link-item').exists()).toBe(true)
+  })
+})
+
+// 详情抽屉：展示列表不直接可见的字段（备注全文、目录路径、三时间、来源）；
+// 「打开」先关抽屉再走 openWebLink 唯一出口；「编辑」关抽屉后走既有编辑弹窗。
+describe('WebLinkCachePanel 网址详情抽屉', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.localStorage.clear()
+    mocks.list.mockResolvedValue(sampleLinks)
+    mocks.favorites.mockResolvedValue([])
+    mocks.listFolders.mockResolvedValue([])
+    mocks.recordOpen.mockResolvedValue(makeLink({ openCount: 1, lastOpenedAt: 2000 }))
+  })
+
+  const openDetail = async (id = 'l1') => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-action="view-card"]').trigger('click')
+    await wrapper.find(`[data-web-link-id="${id}"]`).trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('渲染全部字段：目录/备注/时间/来源/打开次数', async () => {
+    const wrapper = await openDetail()
+    const rows = wrapper.find('.stub-drawer').findAll('.detail-row')
+    const rowText = (label) => {
+      const row = rows.find(r => r.find('.detail-label').text() === label)
+      return row ? row.find('.detail-value').text() : undefined
+    }
+    expect(rowText('标题')).toBe('接口文档')
+    expect(rowText('网址')).toBe('https://example.com/api')
+    expect(rowText('目录')).toBe('dev/api')
+    expect(rowText('备注')).toBe('待评审')
+    expect(rowText('来源')).toBe('手动新增')
+    expect(rowText('打开次数')).toContain('0 次')
+    // 毫秒时间戳经 formatWebLinkTimestamp 单点格式化
+    expect(rowText('创建时间')).toBe(new Date(1000).toLocaleString('zh-CN'))
+    expect(rowText('最近打开')).toBe('从未打开')
+  })
+
+  it('lastOpenedAt=0 锁住「从未打开」分流语义', async () => {
+    const wrapper = await openDetail('l2')
+    const rows = wrapper.find('.stub-drawer').findAll('.detail-row')
+    const recent = rows.find(r => r.find('.detail-label').text() === '最近打开')
+    expect(recent.find('.detail-value').text()).toBe('从未打开')
+  })
+
+  it('抽屉「打开」：关抽屉并走 openWebLink 唯一出口', async () => {
+    const wrapper = await openDetail()
+    await wrapper.find('[data-action="detail-open"]').trigger('click')
+    await flushPromises()
+    expect(mocks.browserOpenURL).toHaveBeenCalledWith('https://example.com/api')
+    expect(wrapper.find('.stub-drawer').exists()).toBe(false)
+  })
+
+  it('抽屉「编辑」：关抽屉并打开既有编辑弹窗', async () => {
+    const wrapper = await openDetail()
+    await wrapper.find('[data-action="detail-edit"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.stub-drawer').exists()).toBe(false)
+    const dialogs = wrapper.findAll('.stub-dialog')
+    expect(dialogs.some(d => d.find('.dialog-title').text() === '编辑网址')).toBe(true)
   })
 })

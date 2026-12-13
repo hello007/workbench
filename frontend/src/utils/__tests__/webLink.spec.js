@@ -9,7 +9,8 @@ import {
   webLinkPathEqualFold,
   filterWebLinks,
   normalizeWebLinkPathInput,
-  parseWebLinkTags
+  parseWebLinkTags,
+  formatWebLinkTimestamp
 } from '../webLink'
 
 // mock 单一数据源之外的运行时桩：openWebLink 经 runtime.BrowserOpenURL 出网，
@@ -289,5 +290,18 @@ describe('collectWebLinkFolderPaths', () => {
   it('空树返回空数组，候选列表天然不含虚拟根', () => {
     expect(collectWebLinkFolderPaths([])).toEqual([])
     expect(collectWebLinkFolderPaths(null)).toEqual([])
+  })
+})
+
+describe('formatWebLinkTimestamp', () => {
+  it('Unix 毫秒格式化为本地时间串', () => {
+    expect(formatWebLinkTimestamp(1000)).toBe(new Date(1000).toLocaleString('zh-CN'))
+  })
+
+  it('0 / 负值 / 非数字返回占位符，0 的「从未打开」语义由调用方分流', () => {
+    expect(formatWebLinkTimestamp(0)).toBe('-')
+    expect(formatWebLinkTimestamp(-5)).toBe('-')
+    expect(formatWebLinkTimestamp(undefined)).toBe('-')
+    expect(formatWebLinkTimestamp('not-a-number')).toBe('-')
   })
 })

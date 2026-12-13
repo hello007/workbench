@@ -214,3 +214,20 @@ export function parseWebLinkTags(text) {
   }
   return out
 }
+
+/**
+ * model.WebLink 的毫秒时间戳 → 本地时间展示串。
+ *
+ * 网页地址域时间戳为 Unix 毫秒（CreatedAt/UpdatedAt/LastOpenedAt），与
+ * utils/formatTime.js 面向 Unix 秒的提交历史口径不同源，单位换算不在该工具
+ * 职责内，本单点收口本域展示格式；0/负值由调用方按「从未打开」等语义分流，
+ * 本函数仅对有效时间戳负责。
+ *
+ * @param {number} timestamp Unix 毫秒时间戳
+ * @returns {string} 本地日期时间串，如 "2026/12/13 14:30:00"；无效值返回 '-'
+ */
+export function formatWebLinkTimestamp(timestamp) {
+  const value = Number(timestamp)
+  if (!Number.isFinite(value) || value <= 0) return '-'
+  return new Date(value).toLocaleString('zh-CN')
+}

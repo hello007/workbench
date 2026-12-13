@@ -199,6 +199,9 @@ Go 侧只做文本进出（`ExportWebLinksJSON` / `ImportWebLinksJSON`），不�
 | 筛选默认档 | `statusFilter` 默认「全部」；「未读」「归档」为另两档。第 16 节裁决 2 明确接受该默认，改动默认档会造成 E2E 回归 |
 | 列表与速开筛选 | 共用 `filterWebLinks` 单点，关键词覆盖标题、网址、标签、路径、备注，状态与目录前缀三者取交集 |
 | 打开后处理 | 记录保留，不自动删除、不自动归档；打开仅更新 `LastOpenedAt` 与 `OpenCount` |
+| 目录宽度拖拽（2026-12-13） | 目录树与右侧列表间 4px 拖拽条（`data-action="sidebar-resize"`），`mousedown` 启动（`Home.vue` `.resize-bar` 先例的横向变体）、`mousemove` 按 `clientX` 增量更新、`mouseup` 摘除监听并持久化；宽度经 `localStorage` 键 `webLink.sidebarWidth` 跨重启保留（脏值 / 越界回落默认 208）；钳制 160–420px（下限对齐 900px 断点），CSS `min-width/max-width` 兜底（内联 style 压过媒体查询 width，**断点降宽须改 `max-width`**）；双击恢复默认；window 监听仅拖拽期间挂载、松手即摘 + `onBeforeUnmount` 兜底（对齐 E2E 监听「随使用态挂载」口径）。**jsdom 不实现 `MouseEvent.clientX`**（构造参数恒 0），单测经 `Object.defineProperty` 注入并在断言前 `nextTick` |
+| 卡片视图（2026-12-13） | 状态筛选条右侧 `view-list` / `view-card` 双按钮切换，`viewMode` 默认 `'list'`（既有形态与 E2E 锚不变）；卡片网格 `repeat(auto-fill, minmax(240px, 1fr))`，单卡只展示必要信息（标题 / URL / 标签 / 状态 flag / 打开次数，备注仅给「备注」标记提示），操作按钮行与列表视图同 `data-action` 锚、整行 `@click.stop` 拦截冒泡防误开详情；卡片主体 `@click` 单入口开详情（禁 mousedown+click 双绑，frontend-visual-conventions）；两视图共用 `filteredLinks` 单一数据源，筛选 / 搜索 / 目录联动行为一致 |
+| 网址详情抽屉（2026-12-13） | 卡片点击主体打开 `el-drawer`（右侧滑出，`size="min(480px, 92vw)"`，`append-to-body`）；**点击遮罩自动关闭**为用户裁决行为（EP 默认 `close-on-click-modal=true`，模板显式声明防回归）；展示列表不直接可见的字段：目录路径、备注全文、创建 / 更新 / 最近打开三时间（毫秒经 `formatWebLinkTimestamp` 单点，`utils/formatTime.js` 面向 Unix 秒不同源不复用）、来源；`lastOpenedAt=0` 显示「从未打开」；「打开」先关抽屉再走 `openWebLink` 唯一出口（`RecordWebLinkOpen` 后抽屉快照陈旧，不保留打开态）；「编辑」关抽屉后走既有编辑弹窗；`@opened` 聚焦走 `focusDialogFirst`（无编辑控件命中「打开」按钮原生 focus）。后端零改动（`ListWebLinks` 已含全部字段） |
 
 ## 7. 速开弹窗链路
 

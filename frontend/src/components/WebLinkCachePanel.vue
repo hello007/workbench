@@ -63,7 +63,7 @@
            显式目录清单经 buildWebLinkFolderTree 派生，固定虚拟根「全部网址」path=''。
            支持浏览/选中/筛选、新建与删除显式空目录、工具栏「改键」入口；不做
            目录拖拽排序与删除非空目录的级联语义。 -->
-      <aside class="folder-sidebar">
+      <aside class="folder-sidebar" :style="{ width: sidebarWidth + 'px' }">
         <div class="folder-sidebar-head">
           <span class="folder-sidebar-title">目录</span>
           <div class="folder-sidebar-actions">
@@ -106,19 +106,59 @@
         </div>
       </aside>
 
+      <!-- 目录宽度拖拽条：mousedown 启动（Home.vue .resize-bar 先例的横向变体），
+           mousemove 按 clientX 增量更新宽度并双向钳制，mouseup 摘除监听并持久化；
+           双击恢复默认宽度。仅拖拽期间挂 window 监听，松手即摘（对齐 E2E 监听
+           「随使用态挂载」口径）。 -->
+      <div
+        class="folder-resize-bar"
+        data-action="sidebar-resize"
+        title="拖拽调节目录宽度，双击恢复默认"
+        @mousedown="onResizeBarMouseDown"
+        @dblclick="onResizeBarDblClick"
+      ></div>
+
       <!-- 右侧列表 -->
       <div class="link-main">
-        <div class="status-filter">
-          <button
-            v-for="item in statusOptions"
-            :key="item.id"
-            type="button"
-            class="status-tab"
-            :class="{ 'is-active': statusFilter === item.id }"
-            :data-status="item.id"
-            :data-action="`status-${item.id}`"
-            @click="statusFilter = item.id"
-          >{{ item.label }}</button>
+        <div class="list-toolbar">
+          <div class="status-filter">
+            <button
+              v-for="item in statusOptions"
+              :key="item.id"
+              type="button"
+              class="status-tab"
+              :class="{ 'is-active': statusFilter === item.id }"
+              :data-status="item.id"
+              :data-action="`status-${item.id}`"
+              @click="statusFilter = item.id"
+            >{{ item.label }}</button>
+          </div>
+          <!-- 视图切换：默认列表视图（既有形态与 E2E 锚不变），卡片视图为
+               纯前端展示形态，筛选/搜索/目录联动共用同一 filteredLinks 源。 -->
+          <div class="view-switch">
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ 'is-active': viewMode === 'list' }"
+              data-action="view-list"
+              title="列表视图"
+              aria-label="列表视图"
+              @click="viewMode = 'list'"
+            >
+              <el-icon :size="14"><Menu /></el-icon>
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ 'is-active': viewMode === 'card' }"
+              data-action="view-card"
+              title="卡片视图"
+              aria-label="卡片视图"
+              @click="viewMode = 'card'"
+            >
+              <el-icon :size="14"><Grid /></el-icon>
+            </button>
+          </div>
         </div>
 
         <div v-if="loading" class="link-empty">正在加载网址…</div>
@@ -129,6 +169,9 @@
           <template v-else>暂无网址，点击右上角「新增」或用「批量导入」粘贴网址清单</template>
         </div>
 
+        <!-- 列表视图（默认）：既有形态，v-for 本体不重排，仅以 template v-if
+             挂视图开关；卡片视图见下方 link-card-grid，两视图共用同一数据源。 -->
+        <template v-if="viewMode === 'list'">
         <div
           v-for="link in filteredLinks"
           :key="link.id"
@@ -192,6 +235,84 @@
           </div>
           <div v-if="link.note" class="link-note-row">
             <span class="link-note" :title="link.note">{{ link.note }}</span>
+          </div>
+        </div>
+        </template>
+
+        <!-- 卡片视图：网格响应式多列，单卡只展示必要信息（标题/网址/标签/状态
+             flag/打开次数），其余字段（备注全文、目录路径、三时间、来源）点击
+             卡片主体经详情抽屉查看。卡片主体 @click 单入口开详情（禁 mousedown
+             +click 双绑，见 frontend-visual-conventions.md）；操作按钮行整行
+             @click.stop 拦截冒泡防误开详情，按钮语义与列表视图同锚。 -->
+        <div v-if="viewMode === 'card'" class="link-card-grid">
+          <div
+            v-for="link in filteredLinks"
+            :key="link.id"
+            class="link-card"
+            :data-web-link-id="link.id"
+            :title="`点击查看详情：${link.title || link.url}`"
+            @click="openDetail(link)"
+          >
+            <div class="card-head">
+              <span class="card-title" :title="link.title || link.url">{{ link.title || link.url }}</span>
+            </div>
+            <div class="card-url" :title="link.url">{{ link.url }}</div>
+            <div v-if="(link.tags || []).length || link.note" class="card-tags">
+              <span v-for="tag in link.tags || []" :key="tag" class="link-tag" :title="tag">{{ tag }}</span>
+              <span v-if="link.note" class="card-note-flag" title="含备注，点击卡片查看全文">备注</span>
+            </div>
+            <div class="card-foot">
+              <span class="card-flags">
+                <span v-if="link.read" class="link-flag">已读</span>
+                <span v-if="link.archived" class="link-flag link-flag--archive">已归档</span>
+                <span v-if="link.pinned" class="link-flag link-flag--pin">已固定</span>
+              </span>
+              <span class="link-open-count">打开 {{ link.openCount || 0 }} 次</span>
+            </div>
+            <div class="card-actions" @click.stop>
+              <el-button link size="small" data-action="open" title="打开" aria-label="打开" @click="openLink(link)">
+                <el-icon :size="14"><TopRight /></el-icon>
+              </el-button>
+              <el-button link size="small" data-action="edit" title="编辑" aria-label="编辑" @click="startEdit(link)">
+                <el-icon :size="14"><EditPen /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="read"
+                :class="{ 'is-on': link.read }"
+                :title="link.read ? '标为未读' : '标为已读'"
+                :aria-label="link.read ? '标为未读' : '标为已读'"
+                @click="toggleFlag(link, 'read')"
+              >
+                <el-icon :size="14"><Check /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="archive"
+                :class="{ 'is-on': link.archived }"
+                :title="link.archived ? '取消归档' : '归档'"
+                :aria-label="link.archived ? '取消归档' : '归档'"
+                @click="toggleFlag(link, 'archived')"
+              >
+                <el-icon :size="14"><Box /></el-icon>
+              </el-button>
+              <el-button
+                link
+                size="small"
+                data-action="pin"
+                :class="{ 'is-on': link.pinned }"
+                :title="link.pinned ? '取消固定' : '固定'"
+                :aria-label="link.pinned ? '取消固定' : '固定'"
+                @click="toggleFlag(link, 'pinned')"
+              >
+                <el-icon :size="14"><Star /></el-icon>
+              </el-button>
+              <el-button link size="small" class="link-delete-btn" data-action="delete" title="删除" aria-label="删除" @click="removeLink(link)">
+                <el-icon :size="14"><Delete /></el-icon>
+              </el-button>
+            </div>
           </div>
         </div>
       </div>
@@ -359,13 +480,88 @@
         <el-button ref="fileResultCloseRef" data-action="file-result-close" @click="fileResultVisible = false">关闭</el-button>
       </template>
     </el-dialog>
+
+    <!-- 网址详情抽屉：卡片视图点击卡片主体打开，展示列表/卡片不直接可见的字段
+         （备注全文、目录路径、创建/更新/最近打开三时间、来源）。点击遮罩自动
+         关闭为用户裁决行为，EP el-drawer 默认即 true，此处显式声明防回归。
+         「打开」先关抽屉再走 openLink 唯一出口（RecordWebLinkOpen 后计数已变，
+         抽屉快照随即陈旧，不保留打开态避免误读）；「编辑」关抽屉后走既有编辑
+         弹窗。@opened 聚焦走 focusDialogFirst 单点（无编辑控件，命中「打开」
+         按钮原生 focus，与结果类弹窗同形态）。 -->
+    <el-drawer
+      v-model="detailVisible"
+      title="网址详情"
+      size="min(480px, 92vw)"
+      append-to-body
+      :close-on-click-modal="true"
+      @opened="focusDialogFirst(detailOpenRef)"
+    >
+      <div v-if="detailLink" class="detail-body">
+        <div class="detail-row">
+          <span class="detail-label">标题</span>
+          <span class="detail-value">{{ detailLink.title || detailLink.url }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">网址</span>
+          <span class="detail-value detail-url" :title="detailLink.url">{{ detailLink.url }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">目录</span>
+          <span class="detail-value">{{ detailLink.path || '（根目录）' }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">标签</span>
+          <span class="detail-value">
+            <span v-for="tag in detailLink.tags || []" :key="tag" class="link-tag">{{ tag }}</span>
+            <span v-if="!(detailLink.tags || []).length" class="detail-empty">无</span>
+          </span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">备注</span>
+          <span class="detail-value detail-note">{{ detailLink.note || '无' }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">状态</span>
+          <span class="detail-value">
+            <span v-if="detailLink.read" class="link-flag">已读</span>
+            <span v-if="detailLink.archived" class="link-flag link-flag--archive">已归档</span>
+            <span v-if="detailLink.pinned" class="link-flag link-flag--pin">已固定</span>
+            <span v-if="!detailLink.read && !detailLink.archived && !detailLink.pinned" class="detail-empty">无</span>
+          </span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">打开次数</span>
+          <span class="detail-value">{{ detailLink.openCount || 0 }} 次</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">创建时间</span>
+          <span class="detail-value">{{ formatWebLinkTimestamp(detailLink.createdAt) }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">更新时间</span>
+          <span class="detail-value">{{ formatWebLinkTimestamp(detailLink.updatedAt) }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">最近打开</span>
+          <span class="detail-value">{{ detailLink.lastOpenedAt > 0 ? formatWebLinkTimestamp(detailLink.lastOpenedAt) : '从未打开' }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="detail-label">来源</span>
+          <span class="detail-value">{{ sourceLabel(detailLink.source) }}</span>
+        </div>
+        <div class="detail-actions">
+          <el-button ref="detailOpenRef" type="primary" size="small" data-action="detail-open" @click="openFromDetail">打开</el-button>
+          <el-button size="small" data-action="detail-edit" @click="editFromDetail">编辑</el-button>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Link, Plus, Upload, TopRight, EditPen, Check, Box, Star, Delete } from '@element-plus/icons-vue'
+import { Link, Plus, Upload, TopRight, EditPen, Check, Box, Star, Delete, Menu, Grid } from '@element-plus/icons-vue'
 // 裁决 2：直接 import wailsjs/go/main/App（照 PromptLibraryPanel.vue:166 先例），
 // transport/index.js 只做浏览器通道代理安装，并非业务封装层。
 import {
@@ -393,7 +589,8 @@ import {
   webLinkPathEqualFold,
   filterWebLinks,
   normalizeWebLinkPathInput,
-  parseWebLinkTags
+  parseWebLinkTags,
+  formatWebLinkTimestamp
 } from '../utils/webLink'
 
 const links = ref([])
@@ -539,6 +736,92 @@ const revealFolderPath = async (path) => {
   selectedFolder.value = path
   treeRef.value?.setCurrentKey?.(path)
 }
+
+// ---- 左侧目录宽度拖拽 ----
+// 宽度经 localStorage 跨重启保留（2026-12-13 用户裁决）；拖拽期间挂 window
+// mousemove/mouseup、body 级 user-select 防拖拽误选目录树文本，松手即摘并
+// 持久化；onBeforeUnmount 兜底摘除（面板 v-show 常驻不卸载，防御极端时序）。
+// 钳制范围：下限对齐 900px 断点宽度 160px，上限给右侧列表留最低可用空间。
+const SIDEBAR_WIDTH_KEY = 'webLink.sidebarWidth'
+const SIDEBAR_MIN_WIDTH = 160
+const SIDEBAR_MAX_WIDTH = 420
+const SIDEBAR_DEFAULT_WIDTH = 208
+const sidebarWidth = ref((() => {
+  const saved = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY))
+  return Number.isFinite(saved) && saved >= SIDEBAR_MIN_WIDTH && saved <= SIDEBAR_MAX_WIDTH
+    ? Math.round(saved)
+    : SIDEBAR_DEFAULT_WIDTH
+})())
+const saveSidebarWidth = () => {
+  window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth.value))
+}
+let teardownResizeListeners = null
+const onResizeBarMouseDown = (event) => {
+  if (event.button !== 0) return
+  const startX = event.clientX
+  const startWidth = sidebarWidth.value
+  document.body.style.userSelect = 'none'
+  const onMove = (moveEvent) => {
+    sidebarWidth.value = Math.min(
+      SIDEBAR_MAX_WIDTH,
+      Math.max(SIDEBAR_MIN_WIDTH, startWidth + (moveEvent.clientX - startX))
+    )
+  }
+  const onUp = () => {
+    document.body.style.userSelect = ''
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    teardownResizeListeners = null
+    saveSidebarWidth()
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+  teardownResizeListeners = () => {
+    document.body.style.userSelect = ''
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+  }
+}
+const onResizeBarDblClick = () => {
+  sidebarWidth.value = SIDEBAR_DEFAULT_WIDTH
+  saveSidebarWidth()
+}
+onBeforeUnmount(() => {
+  if (teardownResizeListeners) teardownResizeListeners()
+})
+
+// ---- 视图切换与详情抽屉 ----
+// 默认列表视图保持既有形态与 E2E 锚（data-web-link-id / data-action）；卡片
+// 视图为纯前端展示形态。详情抽屉点击遮罩自动关闭（用户裁决，el-drawer 默认
+// 行为，模板显式声明防回归）。
+const viewMode = ref('list')
+const detailVisible = ref(false)
+const detailLink = ref(null)
+const detailOpenRef = ref(null)
+const openDetail = (link) => {
+  detailLink.value = link
+  detailVisible.value = true
+}
+const closeDetail = () => {
+  detailVisible.value = false
+  detailLink.value = null
+}
+const openFromDetail = async () => {
+  const link = detailLink.value
+  if (!link) return
+  closeDetail()
+  await openLink(link)
+}
+const editFromDetail = () => {
+  const link = detailLink.value
+  if (!link) return
+  closeDetail()
+  startEdit(link)
+}
+// model.WebLink 时间戳为 Unix 毫秒，展示格式由 utils/webLink.js 的
+// formatWebLinkTimestamp 单点收口（utils/formatTime.js 面向 Unix 秒，不同源不复用）。
+const WEB_LINK_SOURCE_LABELS = { manual: '手动新增', clipboard: '剪贴板批量', import: '文件导入' }
+const sourceLabel = (source) => WEB_LINK_SOURCE_LABELS[source] || (source || '—')
 
 // ---- 数据加载 ----
 // 三个 RPC 拆独立失败域（D9 审核修复第 5 项）：网址 / 常用网址各自成功即赋值，
@@ -1061,6 +1344,10 @@ const importJson = async () => {
 
 .folder-sidebar {
   width: 208px;
+  /* 拖拽宽度由内联 style 承载，min/max 兜底钳制（含窄屏媒体查询降上限），
+     拖拽值超限或 localStorage 脏值时 CSS 侧仍保证右侧列表可用。 */
+  min-width: 160px;
+  max-width: 420px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1148,10 +1435,224 @@ const importJson = async () => {
   padding: var(--spacing-md);
 }
 
+/* 目录宽度拖拽条：4px 命中面贴目录右缘，hover 高亮主色提示可拖拽 */
+.folder-resize-bar {
+  flex-shrink: 0;
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background var(--transition-fast);
+}
+
+.folder-resize-bar:hover {
+  background: var(--primary-light);
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+}
+
 .status-filter {
   display: flex;
   gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-md);
+}
+
+.view-switch {
+  flex-shrink: 0;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+
+.view-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.view-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.view-btn.is-active {
+  background: var(--primary-bg);
+  color: var(--primary-color);
+}
+
+.link-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--spacing-sm);
+}
+
+.link-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.link-card:hover {
+  border-color: var(--primary-light);
+  box-shadow: var(--shadow-sm);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.card-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--primary-color);
+}
+
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.card-note-flag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-tertiary);
+  background: var(--bg-tertiary);
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xs);
+}
+
+.card-flags {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: var(--spacing-xs);
+  margin-top: auto;
+  border-top: 1px solid var(--border-light);
+}
+
+.card-actions .el-button {
+  padding: 0 5px;
+  height: 24px;
+  color: var(--text-tertiary);
+}
+
+/* EP 全局 `.el-button + .el-button { margin-left: 12px }` 显式清零（同 link-actions）。 */
+.card-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.card-actions .el-button:hover,
+.card-actions .el-button.is-on {
+  color: var(--primary-color);
+}
+
+.card-actions .link-delete-btn:hover {
+  color: var(--danger-color);
+}
+
+/* 详情抽屉内容：标签列定宽对齐，值列换行容纳备注全文与长 URL */
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.detail-row {
+  display: flex;
+  gap: var(--spacing-sm);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.detail-label {
+  flex-shrink: 0;
+  width: 64px;
+  color: var(--text-tertiary);
+}
+
+.detail-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.detail-url {
+  color: var(--primary-color);
+}
+
+.detail-note {
+  white-space: pre-wrap;
+}
+
+.detail-empty {
+  color: var(--text-tertiary);
+}
+
+.detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--border-light);
 }
 
 .status-tab {
@@ -1409,6 +1910,7 @@ const importJson = async () => {
 
   .folder-sidebar {
     width: 160px;
+    max-width: 220px;
   }
 }
 </style>
