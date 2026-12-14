@@ -241,3 +241,39 @@ W6 真机缺口修复：审批弹窗 modal:false + :has 容器穿透（两层全
 ### Next Steps
 
 - None - task complete
+
+
+## Session 294: 审批弹窗非模态化 + W6 收起自管语义修复（真机全过）
+
+**Date**: 2026-12-14
+**Task**: 审批弹窗非模态化 + W6 收起自管语义修复（真机全过）
+**Branch**: `master`
+
+### Summary
+
+审批弹窗非模态化（modal:false + :has 两层容器穿透 + distinguishCancelAndClose）；真机复验发现切回不重弹与后续审批卡死，EP 源码实锤真根因：ElMessageBox.close() 不经 handleAction → promise 永不 settle → busy 恒 true。修复为收起自管语义（close 后自行复位 busy/回队首/清标志+调度），4 用例删手工 reject 补偿对齐真机语义，新增点 X 显式拒绝对照。用户真机全项通过（防误关/切走收起/切回重弹/后续审批不卡死/停止/删除级联）。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a22276a7` | (see git log) |
+| `ef89e3bc` | (see git log) |
+| `a6d809e4` | (see git log) |
+| `9a367eed` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
