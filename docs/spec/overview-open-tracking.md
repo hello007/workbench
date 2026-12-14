@@ -15,7 +15,7 @@
 | 生成产物 | `frontend/wailsjs/go/main/App.js`、`App.d.ts` | 新增方法须两处手同步；无新增 `model/` 导出 struct，`models.ts` 不变 |
 | 存储接入 | `service/overview_open_log.go`、`data/overview_opens.log`、`.gitignore` | 新增 append-only JSONL 旁路观测面，须明确写入豁免口径与忽略规则 |
 | 前端信箱 | `frontend/src/store/ui.js`、`OverviewView.vue`、`ActivityBar.vue`、`Home.vue` | 新增「进入来源」一次性信箱，用于区分主动/被动进入 |
-| 判定日读取 | `.trellis/tasks/11-24-dashboard-t4-go-no-go-gate/observation.md` | 判定任务只读日志按 `date` 归 W1/W2 两段，不新增 RPC 出口 |
+| 判定日读取 | `.trellis/tasks/archive/2026-12/11-24-dashboard-t4-go-no-go-gate/`（`observation.md` + `decision.md`，2026-12-14 判定 No-Go 后归档） | 判定任务只读日志按 `date` 归 W1/W2 两段，不新增 RPC 出口 |
 
 ## 2. Signatures（单点真相源）
 
@@ -183,3 +183,4 @@ _ = f.Close()
 |---|---|---|
 | 2026-11-27 | 初版：T4 收口评审，补齐七节跨层 code-spec | 任务 `11-24-dashboard-t4-go-no-go-gate` 收口 |
 | 2026-11-27 | §3.2 增补部署绝对路径（`dataDir` 相对进程工作目录，非仓根）；§9 更新实机验证状态 | 用户提供安装版日志路径，判定日 timer 同步改绝对路径 |
+| 2026-12-14 | T4 判定 **No-Go**（G1 达标、G2 零有效案例，见归档 `decision.md`）；T5–T11 文档级终止，「判 Go 后 T5 复用」扩展点不生效；`OverviewOpenLog` 埋点链路保留在代码中继续落盘 | T4 判定收口，任务归档至 `archive/2026-12/` |
