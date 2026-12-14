@@ -1,0 +1,12 @@
+# aof 运行时文件
+.developer
+install.lock
+sessions/
+drafts/
+session.json
+brainstorm-draft.md
+backups/
+logs/
+events/
+__pycache__/
+*.pyc

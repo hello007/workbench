@@ -58,6 +58,14 @@
             "statusMessage": "Syncing CodeGraph index..."
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .aof/scripts/task.py hook session-start"
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -91,8 +99,27 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .aof/scripts/task.py hook prompt"
+          }
+        ]
       }
     ]
   },
-  "enabledPlugins": {}
+  "extraKnownMarketplaces": {
+    "ab-coding-plugins": {
+      "source": {
+        "source": "git",
+        "url": "http://gitlab+deploy-token-3:Pqi1uB4WSAsyxwNXAFDG@192.168.71.100:30088/ab-platform/ai/ab-coding-plugins.git"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "absf-helper@ab-coding-plugins": true
+  }
 }

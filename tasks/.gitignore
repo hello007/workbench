@@ -1,0 +1,10 @@
+# aof 运行时文件
+.active
+task.json.bak
+*.tmp
+# 证据类验收材料（默认不入库，验收记录以 journal.md 为准）
+evidence/
+evidence-package.md
+evidence-package.json
+evidence.md
+evidence.json
