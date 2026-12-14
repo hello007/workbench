@@ -533,3 +533,18 @@ h4, h5, h6 {
   font-size: 12px;
   color: var(--text-tertiary);
 }
+
+/* 审批弹窗非模态穿透（配 AiChatPanel.vue processApprovalQueue 的 customClass）：
+   EP 2.14 的 MessageBox 挂载两层全屏定位容器——外层 .is-message-box（可能与
+   .el-overlay 同 div 双类）+ 内层 .el-overlay-message-box，modal:false 仅移除
+   暗色遮罩视觉层、两层容器仍拦截全部点击——两层 pointer-events:none + 弹窗本体
+   auto 才真正放行页面其余区域（目录树/会话列表可交互，W6 切走收起链可达）。
+   :has 选择器锚定 customClass，限定仅审批弹窗生效；无 customClass 的确认框
+   （删除类等）不受影响。 */
+.is-message-box:has(.approval-box-nonmodal),
+.el-overlay-message-box:has(.approval-box-nonmodal) {
+  pointer-events: none;
+}
+.el-message-box.approval-box-nonmodal {
+  pointer-events: auto;
+}

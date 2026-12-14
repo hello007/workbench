@@ -1200,7 +1200,7 @@ describe('AiChatPanel.vue', () => {
       expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-child-restore-ap', 'child-restore-1', true)
     })
 
-    it('审批弹窗禁遮罩/Esc 误关：closeOnClickModal 与 closeOnPressEscape 均为 false', async () => {
+    it('审批弹窗非模态且禁 Esc 误关：modal 为 false、closeOnClickModal 与 closeOnPressEscape 均为 false、收起/拒绝可区分', async () => {
       wrapper = createWrapper()
       await flushPromises()
       await selectFirstDirectory(wrapper)
@@ -1211,11 +1211,26 @@ describe('AiChatPanel.vue', () => {
       })
       await flushPromises()
 
-      // 遮罩点击/Esc 会 reject confirm → catch 分支静默发送 deny 应答（用户误触
-      // 空白处即误拒绝子会话工具调用），故审批弹窗必须显式禁用两条误关路径。
+      // 非模态（无遮罩层）：弹窗展示期间目录树/会话列表可点击，用户切走会话/目录
+      // 可触发 W6 收起链。Esc 误关会 reject confirm → catch 分支静默发送 deny 应答
+      // （误触即误拒绝子会话工具调用），故 closeOnPressEscape 仍须显式禁用；
+      // 无遮罩后 closeOnClickModal 自然无意义但保留无害（mock 环境只断言配置传递，
+      // 不模拟遮罩行为）。
       const confirmOptions = ElMessageBox.confirm.mock.calls.at(-1)[2]
+      expect(confirmOptions.modal).toBe(false)
       expect(confirmOptions.closeOnClickModal).toBe(false)
       expect(confirmOptions.closeOnPressEscape).toBe(false)
+      // pointer-events 穿透标记（配全局 style.css :has 规则）：modal:false 只去遮罩
+      // 视觉层，EP 全屏定位容器 .el-overlay-message-box 仍拦截点击，须 customClass
+      // 命中「容器 none + 弹窗本体 auto」规则才真正放行页面其余区域
+      expect(confirmOptions.customClass).toBe('approval-box-nonmodal')
+      // 收起/拒绝可区分（EP 源码 messageBox.mjs：distinguishCancelAndClose 缺省
+      // false 时 cancel 与 close 动作都 reject 'cancel'——W6 切走的 ElMessageBox.close()
+      // 程序性收起会落 deny 分支，审批被消费、切回队列已空不重弹）。开启后
+      // reject('close')（程序性收起/X 按钮）走收起分流，reject('cancel')（拒绝按钮）
+      // 恒走 deny；下方 W6 收起用例手工 reject('close') 看不见缺省失配，本断言
+      // 是该链路的承重守卫
+      expect(confirmOptions.distinguishCancelAndClose).toBe(true)
       // 显式按钮应答语义不变：确认按钮 = 允许、取消按钮 = 拒绝
       expect(confirmOptions.confirmButtonText).toBe('允许')
       expect(confirmOptions.cancelButtonText).toBe('拒绝')
@@ -1237,6 +1252,10 @@ describe('AiChatPanel.vue', () => {
       const deleteOptions = ElMessageBox.confirm.mock.calls.at(-1)[2]
       expect(deleteOptions).not.toHaveProperty('closeOnClickModal', false)
       expect(deleteOptions).not.toHaveProperty('closeOnPressEscape', false)
+      // 非模态仅审批一处：删除类确认框保持模态（EP 默认）；无 customClass →
+      // 不命中 style.css 的 :has 穿透规则，模态行为不变
+      expect(deleteOptions.modal).not.toBe(false)
+      expect(deleteOptions.customClass).toBeUndefined()
       expect(DeleteChatSession).not.toHaveBeenCalled()
     })
 
@@ -1396,7 +1415,9 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
 
-      // 切走（真实 EP：ElMessageBox.close() 关闭当前实例并 reject 'close'）
+      // 切走（真实 EP：ElMessageBox.close() 关闭当前实例并 reject 'close'——该
+      // reject 值依赖弹窗配置 distinguishCancelAndClose: true，缺省时 close()
+      // 同样 reject 'cancel'，收起链整体失效；配置断言见上方非模态守卫用例）
       const store = useAiChatStore()
       store.selectChatSession('chatsession-old')
       await flushPromises()

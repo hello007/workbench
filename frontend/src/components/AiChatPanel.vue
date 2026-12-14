@@ -1588,7 +1588,7 @@ const approvalBusy = ref(false)
 // 收起暂存标志：切走会话时经 ElMessageBox.close() 程序性关闭展示中弹窗，
 // 该 requestId 收到的 reject 'close' 视为收起而非拒绝——不发任何应答，请求放回
 // 队首待切回重弹。用户点右上角 X 关闭按钮同样 reject 'close' 但无此标志，仍按
-// 显式拒绝应答 deny（遮罩/Esc 已被 closeOnClickModal/closeOnPressEscape 禁用，
+// 显式拒绝应答 deny（弹窗非模态无遮罩，Esc 已被 closeOnPressEscape 禁用，
 // 'close' 只来自程序性收起与 X 按钮，两条路径可靠分流）。
 const collapsedApprovalRequestId = ref('')
 // 展示中请求（processApprovalQueue 从队首取项弹出时捕获，应答收尾清空）：收起
@@ -1675,11 +1675,27 @@ const processApprovalQueue = async () => {
         confirmButtonText: '允许',
         cancelButtonText: '拒绝',
         type: 'warning',
-        // 审批必须显式点「允许/拒绝」按钮应答：遮罩/Esc 误关会走 catch 分支
-        // 静默发送 deny（用户误触空白处即误拒绝子会话工具调用）。
-        // 删除类确认框（:614/:761/:1469）点遮罩取消属无意义动作，保持 EP 默认不放行。
+        // 非模态浮窗（无遮罩层）：弹窗展示期间目录树/会话列表可点击，用户切走
+        // 会话/目录可触发 W6 双 watch 收起链（模态遮罩会拦截全部点击，收起逻辑
+        // 永不可达）。防误关语义不变——遮罩已不存在，Esc 仍禁，显式按钮应答。
+        modal: false,
+        // pointer-events 穿透标记（配全局 style.css :has 规则）：modal:false 只去
+        // 暗色遮罩视觉层，EP 的 .el-overlay-message-box 全屏定位容器仍拦截点击——
+        // 须容器 pointer-events:none + 弹窗本体 auto 才真正放行页面其余区域。
+        // 仅审批弹窗携带该 class，删除类确认框（:614/:761/:1469）不命中规则、
+        // 模态行为不变。
+        customClass: 'approval-box-nonmodal',
+        // 审批必须显式点「允许/拒绝」按钮应答：Esc 误关会走 catch 分支
+        // 静默发送 deny（误触即误拒绝子会话工具调用）；无遮罩后 closeOnClickModal
+        // 自然无意义但保留无害。删除类确认框（:614/:761/:1469）保持模态与 EP 默认。
         closeOnClickModal: false,
-        closeOnPressEscape: false
+        closeOnPressEscape: false,
+        // 收起/拒绝可区分（EP 默认 false 时 cancel 与 close 都 reject 'cancel'）：
+        // 开启后 cancel 与 close 动作分流——reject('close')（W6 切走的 ElMessageBox.close()
+        // 程序性收起、右上角 X）走 catch 的收起分支（有收起标志则回队重弹、无标志按
+        // 显式拒绝 deny），reject('cancel')（「拒绝」按钮）恒走 deny 应答。收起分支
+        // （catch 判 reason === 'close'）依赖本配置，缺省则切走收起被误判为拒绝。
+        distinguishCancelAndClose: true
       }
     )
     allowed = true
