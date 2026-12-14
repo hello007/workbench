@@ -277,3 +277,36 @@ W6 真机缺口修复：审批弹窗 modal:false + :has 容器穿透（两层全
 ### Next Steps
 
 - None - task complete
+
+
+## Session 295: ACP 残留小卫生：gofmt 存量格式化与 R2 滞留审批提示决策
+
+**Date**: 2026-12-14
+**Task**: ACP 残留小卫生：gofmt 存量格式化与 R2 滞留审批提示决策
+**Branch**: `master`
+
+### Summary
+
+gofmt -w 格式化 server/service 9 个存量未格式化文件（纯空白零语义，gofmt -l 归零、go vet 绿、service+server 定向测试全绿）；R2 决策收敛为不做角标/红点提示（ADR-lite 落任务 PRD，锚点行落 docs/spec/ai-chat-service.md §4 审批弹窗条目）；演示仓 tmp 3 个诊断轮 worktree 残留回收（前提「已随会话删除回收」不成立——实测 3 个在册，第 3 个目录被孤儿子会话进程 PID 60896 占用后进程自行退出、目录删除，终态 worktree list 归一）。README 无需更新。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bdd254fd` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
