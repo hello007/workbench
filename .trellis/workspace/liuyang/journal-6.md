@@ -341,3 +341,36 @@ gofmt -w 格式化 server/service 9 个存量未格式化文件（纯空白零�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 297: 组件单测侧边栏名单同源派生收敛
+
+**Date**: 2026-12-14
+**Task**: 组件单测侧边栏名单同源派生收敛
+**Branch**: `master`
+
+### Summary
+
+处理 temp-memory 最后一条欠账：三处组件单测面板 id 字面量名单（2 处 9 项靠 normalize 补齐假通过）改为 SIDEBAR_PANELS 同源派生，label/Alt+N 位置断言同口径派生、Alt 前 9 位结构钉保留；扫描器新增 sidebar-panels-allow 行内豁免（selftest 13 用例），CI 扩三步扫描 frontend/src；第 12 面板演练抓出 SettingsPanel.spec.js:355 硬编码 toBe(11) 并修复；trellis-check 审核修复 2 处（扫描器消息重复、AGENTS.md 规则行超长收紧至 243 字符）；规范四处同步（e2e-testing.md §12.4 双域、AGENTS.md v2.53、门禁表、temp-memory 清账），五 spec 405 用例全绿
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `45ade43e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
