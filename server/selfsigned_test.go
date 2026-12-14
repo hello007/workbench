@@ -257,7 +257,7 @@ func TestIsIA5StringSafe(t *testing.T) {
 		{"DESKTOP-ABC123", true},
 		{"少年的PC", false},
 		{"WorkBenché", false}, // 拉丁扩展非 ASCII 同拒
-		{"", true},                 // 空串无害（调用方已另行判空）
+		{"", true},            // 空串无害（调用方已另行判空）
 	}
 	for _, tc := range cases {
 		if got := isIA5StringSafe(tc.in); got != tc.want {

@@ -70,7 +70,7 @@ headless 流式模式下 claude 的 AskUserQuestion 工具不渲染 UI 且被 CL
 - `chat-task:output` 增量追加对应轮次回复；done 后摘除该轮 + 按 `GetChatSession` 重载定型（乐观态被持久化数据覆盖，前后端一致）。
 - 面板切走再切回：`restoreChatTaskState` 经 `ListChatActiveTasks('')` 全量重建注册表；本地有而后端查无的轮次**首次标 unknown 保留占位**（断线恢复不得把历史 running/requires_action 当当前态），**再次查无才摘除**并重载会话（done 丢失收敛）；子会话投影 `subagentSessions` 恢复时清空、不重建历史公告。未决审批恢复（2026-12-13 DEF-9）：后端 `ListChatActiveTasks` 返回前把查询范围内（空 id=全部）未决审批逐条重发 `chat-approval:request`（恢复专用查询副作用，经既有事件出口，载荷形态与首次注册一致）→ 前端 `onApprovalRequest` 按 requestId 去重（已在队列/展示中跳过），页面刷新/重连后 `requires_action` 轮次弹窗经既有 W6 会话隔离调度重弹。详见 §11。
 - **切换目录/会话不再确认取消**（持续会话模型：后台会话继续运行）；删除会话前 store 自动取消该会话全部在途轮次（防删除后进程写孤儿消息文件）。
-- **审批弹窗**：`chat-approval:request` → FIFO 队列串行弹窗（ElMessageBox 单实例）→ 允许/拒绝 → `RespondChatApproval`；`chat-approval:cancelled` 撤队列待弹项（展示中的弹窗保留，应答时后端报「已失效」静默降级）。
+- **审批弹窗**：`chat-approval:request` → FIFO 队列串行弹窗（ElMessageBox 单实例）→ 允许/拒绝 → `RespondChatApproval`；`chat-approval:cancelled` 撤队列待弹项（展示中的弹窗保留，应答时后端报「已失效」静默降级）。跨会话滞留审批**不做**角标/红点提示（2026-12-14 R2 决策，任务 12-14-acp-gofmt-r2）：桌面单用户场景窄、切换会话即补弹、后端 `settleApprovals` 有界兜底，角标需 store 新增 per-session 审批登记态收益不成比例；多会话并行成为主用法时另立任务重评。
 - EventsOn 返回闭包在 onBeforeUnmount 逐一注销，**禁 EventsOff**（多面板共存）；`chat-task:subagent` 同样闭包注销。
 - 面板 v-show 常驻不卸载 → 事件可能丢失 → `watch(activePanel)` 切回时 `restoreChatTaskState` 兜底恢复。
 

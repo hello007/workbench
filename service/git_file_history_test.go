@@ -239,9 +239,9 @@ func TestParseFileCommitHistory_MalformedRecordSkipped(t *testing.T) {
 // TestParseFileStatusLines 状态行解析矩阵：普通单路径 / R/C 双路径 / 空段 / 多行取首。
 func TestParseFileStatusLines(t *testing.T) {
 	cases := []struct {
-		name             string
-		raw              string
-		path, from, to   string
+		name           string
+		raw            string
+		path, from, to string
 	}{
 		{"普通修改", "M\tsrc/a.go\n", "src/a.go", "", ""},
 		{"新增", "A\tnew.txt\n", "new.txt", "", ""},

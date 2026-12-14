@@ -901,9 +901,9 @@ func TestChatService_RunChat_TranscriptContextTokens(t *testing.T) {
 		t.Fatalf("mkdir projects: %v", err)
 	}
 	transcript := fmt.Sprintf(
-		`{"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`+"\n"+
-			`{"type":"summary","summary":"无 usage 行不干扰"}`+"\n"+
-			`{"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":100,"output_tokens":2,"cache_read_input_tokens":200,"cache_creation_input_tokens":50}}}`+"\n",
+		`{"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}` + "\n" +
+			`{"type":"summary","summary":"无 usage 行不干扰"}` + "\n" +
+			`{"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":100,"output_tokens":2,"cache_read_input_tokens":200,"cache_creation_input_tokens":50}}}` + "\n",
 	)
 	if err := os.WriteFile(filepath.Join(projDir, sid+".jsonl"), []byte(transcript), 0o644); err != nil {
 		t.Fatalf("write transcript: %v", err)

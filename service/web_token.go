@@ -50,9 +50,9 @@ type WebTokenService struct {
 	// bansPath 封禁记录文件（data/web_bans.json，由 path 同目录推导，构造后
 	// 只读）与内存态（连接管控四期：tokenID 维度临时拒连状态机，懒加载与
 	// 落盘同 mu 临界区）。撤销令牌联动清理对应记录。
-	bansPath string
-	bans     model.WebBanList
-	loaded   bool
+	bansPath   string
+	bans       model.WebBanList
+	loaded     bool
 	nowFn      func() time.Time       // 时间源（测试注入驱动过期/防 sleep）
 	genToken   func() (string, error) // 明文 token 生成（测试注入；默认 32 字节 crypto/rand hex）
 	audit      *AuditLogger           // 审计出口（可 nil：单测不注审计时静默跳过）

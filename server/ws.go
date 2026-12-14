@@ -99,15 +99,15 @@ type wsRingEntry struct {
 // 广播语义：一条事件推给全部已连接客户端（个人单用户多标签页场景，各标签
 // 共享同一后端状态）。单用户工具不做订阅过滤/单播，保持实现最小面。
 type WSHub struct {
-	verify              TokenVerifier          // 握手令牌校验函数（构造后只读；nil = 一切拒绝 fail closed）
-	banCheck            BanCheck               // 握手封禁判定（构造后只读；nil = 未启用，verify 放行后组合判定）
-	ipBanCheck          IPBanCheck             // 来源 IP 封禁判定（构造后只读；nil = 未启用，verify 之前前置判定）
-	onAuth              func(AuthEvent)        // 认证事件出口（可 nil）
-	onConnectionsChange func([]ConnDetail)     // 连接明细快照变化回调（桌面事件出口用，可 nil；见 SetOnConnectionsChange）
+	verify              TokenVerifier      // 握手令牌校验函数（构造后只读；nil = 一切拒绝 fail closed）
+	banCheck            BanCheck           // 握手封禁判定（构造后只读；nil = 未启用，verify 放行后组合判定）
+	ipBanCheck          IPBanCheck         // 来源 IP 封禁判定（构造后只读；nil = 未启用，verify 之前前置判定）
+	onAuth              func(AuthEvent)    // 认证事件出口（可 nil）
+	onConnectionsChange func([]ConnDetail) // 连接明细快照变化回调（桌面事件出口用，可 nil；见 SetOnConnectionsChange）
 	upgrader            websocket.Upgrader
 	mu                  sync.RWMutex // 保护 clients 与 closing；send channel 的 close 仅发生在持写锁的 unregister
 	clients             map[*wsClient]struct{}
-	closing             bool // hub 已进入关停（Close 调用后置位）：register/unregister 不再广播连接数事件
+	closing             bool          // hub 已进入关停（Close 调用后置位）：register/unregister 不再广播连接数事件
 	connSeq             atomic.Uint64 // 连接 ID 分配器（自 1 起）：ServeHTTP 升级成功时取号，跨连接单调
 
 	// 续传序号与环形缓冲（seqMu 保护）。锁序恒为 seqMu → mu：Emit 在 seqMu
@@ -364,9 +364,9 @@ func (h *WSHub) Close() {
 //
 // 幂等：已注销连接不在 clients，重复踢出天然 miss 返 (零值, false)；哨兵已入队、
 // readPump 尚未收尾的窄窗口内重复踢出命中在册连接，kicked 标记挡住二次入队
-//（防 writePump 自关路径上堆积无人消费的垃圾帧），detail 照常返回、ok=true（与
+// （防 writePump 自关路径上堆积无人消费的垃圾帧），detail 照常返回、ok=true（与
 // 旧实现「窗口内重复踢出返 true」的语义一致）。本方法自身不在锁内调 notify/Emit
-//（锁序红线：Emit 内部按 seqMu → mu.RLock 加锁，mu 写锁临界区内直调会形成同
+// （锁序红线：Emit 内部按 seqMu → mu.RLock 加锁，mu 写锁临界区内直调会形成同
 // goroutine 重入 RLock 死锁）——断连收尾的 notify 由 readPump 自己的 goroutine
 // 出锁后触发，与本调用无并发锁窗口。
 //
@@ -399,13 +399,13 @@ func (h *WSHub) DisconnectClient(connID uint64) (ConnDetail, bool) {
 }
 
 // enqueueKickFrames 向被踢连接的 send 队列非阻塞入队 ws-kicked 单播帧与 nil 哨兵
-//（调用方须持 mu 写锁，且仅对未 kicked 的连接调用一次）。入队成功返回 true：
+// （调用方须持 mu 写锁，且仅对未 kicked 的连接调用一次）。入队成功返回 true：
 // writePump 按 FIFO 先写出踢出帧、见哨兵后发 Close 帧退出，踢出帧先于连接关闭
 // 送达；任一步失败返回 false，调用方回退直接 conn.Close()。
 //
 // 踢出帧不经 Emit（无 seq、不进环形缓冲——resume 补发面不含该帧，防重连幻影
 // 回放），与 ws-gap/ws-synced 控制帧同款口径；在锁内做非阻塞入队与序列化安全
-//（channel send 非阻塞、marshal 纯内存，且 send 的 close 仅发生在同锁的
+// （channel send 非阻塞、marshal 纯内存，且 send 的 close 仅发生在同锁的
 // unregister，无并发窗口）。
 func (h *WSHub) enqueueKickFrames(c *wsClient) bool {
 	frame, err := json.Marshal(wsFrame{Event: wsKickedEvent, Data: []any{}})
@@ -578,7 +578,7 @@ func (h *WSHub) unregister(c *wsClient) {
 
 // snapshotDetailsLocked 构造当前在册连接的全量明细快照（mu 写锁持有方可调用）。
 // 各连接 detail 构造后不可变，遍历仅读；按连接 ID 升序排序使事件载荷顺序确定
-//（即接入顺序，前端列表无需再排）。
+// （即接入顺序，前端列表无需再排）。
 func (h *WSHub) snapshotDetailsLocked() []ConnDetail {
 	details := make([]ConnDetail, 0, len(h.clients))
 	for c := range h.clients {
@@ -713,7 +713,7 @@ func (h *WSHub) sendControlFrame(c *wsClient, event string, current uint64) {
 
 // writePump 写泵：独占本连接全部写操作（事件帧 + 协议 ping），单连接写
 // 串行化的执行端。send 关闭（已注销）时发送 Close 帧后退出；读到 nil 哨兵
-//（DisconnectClient 踢出收口）时同样发送 Close 帧后退出——此刻队列中先于
+// （DisconnectClient 踢出收口）时同样发送 Close 帧后退出——此刻队列中先于
 // 哨兵的帧（含 ws-kicked 踢出帧）均已按 FIFO 写出，被踢端先收到踢出提示帧
 // 再感知连接关闭（单写者内保序）。
 func (c *wsClient) writePump() {

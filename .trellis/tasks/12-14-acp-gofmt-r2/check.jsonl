@@ -1,0 +1,2 @@
+{"file": "docs/spec/ai-chat-service.md", "reason": "核验 R2 锚点行落位与风格，确认未改任何既有契约语义"}
+{"file": "docs/spec/test-coverage-gate.md", "reason": "核验定向测试范围与门禁口径，格式化不得致覆盖率回落"}

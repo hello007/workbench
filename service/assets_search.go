@@ -473,7 +473,7 @@ func decodeFtsRowid(rowid int64) (refType string, refID int64) {
 // filterEntriesByFilePath 单文件子页窗口过滤（opts.FilePath 非空时生效，聚合展开
 // 懒加载的消费形态）：仅保留归属该文件的幻灯片条目（refType=slide 且文件路径精确
 // 匹配；文件条目被滤除——聚合展开只需逐页命中清单）。路径 → files.id 先解析一次
-//（path 库内 UNIQUE，按 fileID 判定与按路径逐条比对等价，且关键词路径条目不携带
+// （path 库内 UNIQUE，按 fileID 判定与按路径逐条比对等价，且关键词路径条目不携带
 // 路径、fileID 是三路径条目共有的稳定键）；路径未命中（已删除/不存在）返回空集
 // 不报错。空串 = 不过滤，原样返回（全部既有调用零行为变化）。调用方须在排序/聚合/
 // 分页之前调用——limit/offset 作用于过滤后集合，Total 为过滤后总数。三条检索路径

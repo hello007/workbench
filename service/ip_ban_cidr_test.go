@@ -448,7 +448,7 @@ func TestIPBanService_CidrLoadLegacyAndInvalid(t *testing.T) {
 			{IP: "192.0.2.88", BannedAt: now.Add(-time.Hour).Unix(), ExpiresAt: 0, Reason: "v1 单 IP 条目"},
 			{IP: "203.0.113.0/24", Kind: model.IPBanKindCidr, BannedAt: now.Add(-time.Hour).Unix(), ExpiresAt: now.Add(time.Hour).Unix()},
 			{IP: "203.0.114.0/24", Kind: model.IPBanKindCidr, BannedAt: now.Add(-2 * time.Hour).Unix(), ExpiresAt: now.Add(-time.Hour).Unix()}, // 已过期：丢弃
-			{IP: "not-a-cidr", Kind: model.IPBanKindCidr, BannedAt: now.Add(-time.Hour).Unix(), ExpiresAt: 0},                                // 非法串：跳过
+			{IP: "not-a-cidr", Kind: model.IPBanKindCidr, BannedAt: now.Add(-time.Hour).Unix(), ExpiresAt: 0},                                  // 非法串：跳过
 		},
 	}
 	if err := util.SaveJSON(path, list); err != nil {

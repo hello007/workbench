@@ -58,7 +58,7 @@ func (e *ipBanCidrEntry) active(now time.Time) bool {
 // 包含目标网段的网络地址，即整段落入该白名单条目（单条覆盖判定；多条白名单
 // 拼片覆盖——如 /24 被 /25+/25 覆盖——不构成完全覆盖，放行：两条各覆盖一半，
 // 另一半仍有封禁效果）。白名单与网段仅相交（部分豁免）合法：豁免优先级
-//（isWhitelistedIP 恒最先）已保证交集内 IP 不受影响，其余地址照常拒连。
+// （isWhitelistedIP 恒最先）已保证交集内 IP 不受影响，其余地址照常拒连。
 //
 // 即时生效：写入 cidrBans，RejectMessage 网段扫描自动覆盖（两认证点零改动）。
 // 多网段条目刻意允许重叠（任一命中即拒，不做包含合并——管理员心智模型简单，
@@ -154,7 +154,7 @@ func (s *IPBanService) BanCIDR(cidr string, expiresAt int64, reason, actorSource
 // 存储同走 parseIPBanWhitelistEntry + String() 归一，裸 IP 形态可解除其 /32
 // //128 条目），返回是否实际解封。无匹配（含非法串——非法串不可能存入）为
 // no-op 返回 false（幂等，对齐 UnbanIP 口径）。落盘失败回滚重插条目返回 false
-//（解封未生效）；实际解除才写 ip_unban 审计行（IP 字段存 CIDR 串）。
+// （解封未生效）；实际解除才写 ip_unban 审计行（IP 字段存 CIDR 串）。
 func (s *IPBanService) UnbanCIDR(cidr, actorSource, actorTokenID string) bool {
 	cidr = strings.TrimSpace(cidr)
 	parsed, ok := parseIPBanWhitelistEntry(cidr)
