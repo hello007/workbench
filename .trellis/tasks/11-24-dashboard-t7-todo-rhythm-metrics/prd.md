@@ -1,5 +1,7 @@
 # T7 增加待办节奏指标
 
+> **⛔ 本任务已终止（T4 = No-Go，判定日 2026-12-14）**：T4 Go/No-Go 门槛判定为 No-Go（G1 达标但 G2 零有效案例；证据见 [`../11-24-dashboard-t4-go-no-go-gate/decision.md`](../11-24-dashboard-t4-go-no-go-gate/decision.md)），按父任务 PRD §2 顺序表与 T4 PRD D8 做纯文档级终止。**本任务不得执行 `task.py start`，不再投入开发**；`task.json` 状态保持原样。如需重启，须先由用户显式推翻 T4 判定并修订协议。
+
 - 父任务：`11-24-personal-dashboard`，执行顺序第 8 项（序号 7）
 - 阶段 / 优先级：阶段 3 P1 / P1
 - 前置：T5；与 T6 可并行

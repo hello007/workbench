@@ -310,3 +310,34 @@ gofmt -w 格式化 server/service 9 个存量未格式化文件（纯空白零�
 ### Next Steps
 
 - None - task complete
+
+
+## Session 296: T4 Go/No-Go 判定收口：No-Go，T5-T11 文档级终止，T4 归档
+
+**Date**: 2026-12-14
+**Task**: T4 Go/No-Go 判定收口：No-Go，T5-T11 文档级终止，T4 归档
+**Branch**: `master`
+
+### Summary
+
+判定日（2026-12-14）只读部署目录 overview_opens.log（27 行）：G1 达标（W1=4 次：11-30 alt×1+12-02 click×3；W2=5 次：12-13 click×3+alt×2，各自 ≥2）；G2 零有效案例（observation.md §3 观察期全程无当天记录，按 D7 判定日禁补写）→ 按 PRD §2 两门槛须同时满足判 No-Go。D8 落地：父 PRD §2 顺序表 5-11 行标已终止 + §7 回写判定结论；T5-T11 共 7 个子任务 PRD 顶部加终止横幅（不得 start、不碰 task.json、不归档）；decision.md 落 T4 任务目录。异常项登记：W2 五次全集中 12-13 单日、观察期 16 天中 13 天零打开，与「看板变墙纸」形态一致。cc-connect 服务未运行致 timer 0df4efb0 状态无法核实，不阻塞（判定已执行）。T4 归档 archive/2026-12/，父任务保持 planning。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

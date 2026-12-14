@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-6.md`
-- **Total Sessions**: 295
+- **Total Sessions**: 296
 - **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-6.md` | ~312 | Active |
+| `journal-6.md` | ~343 | Active |
 | `journal-5.md` | ~1975 | Archived |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 296 | 2026-12-14 | T4 Go/No-Go 判定收口：No-Go，T5-T11 文档级终止，T4 归档 | - | `master` |
 | 295 | 2026-12-14 | ACP 残留小卫生：gofmt 存量格式化与 R2 滞留审批提示决策 | `bdd254fd` | `master` |
 | 294 | 2026-12-14 | 审批弹窗非模态化 + W6 收起自管语义修复（真机全过） | `a22276a7`, `ef89e3bc`, `a6d809e4`, `9a367eed` | `master` |
 | 293 | 2026-12-14 | 审批弹窗非模态化 + W6 可达性修复 + 真机复验收口 | `a22276a7`, `a6d809e4`, `ef89e3bc`, `83db9de4` | `master` |

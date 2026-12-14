@@ -19,13 +19,13 @@ Trellis 没有 `dependsOn` / 阻塞字段，**执行顺序以本清单为准，�
 | 2 | `11-24-dashboard-t2-ai-cost-metrics` | T2 AI 成本口径统一与排行视图 | 阶段 1 / P0 | 1 | 成本/成功率卡片已由 T1 落地；T2 交付 `CanceledCount` 口径统一 + 功能排行视图 + 与 AI 历史面板一致性核对（与 3 并行） |
 | 3 | `11-24-dashboard-t3-time-range-annotations` | T3 统一时间范围控件与数据口径标注 | 阶段 1 / P0 | 1 | AI 域五档（今日/本周/近 7/30/90 天）切换生效、口径常显、M1–M3 不受影响（与 2 并行） |
 | 4 | `11-24-dashboard-t4-go-no-go-gate` | T4 按 Go/No-Go 门槛验证 P0 使用闭环 | 阶段 2 / P0 | 2、3 | 给出 Go / No-Go 结论；**No-Go 则终止 5–11** |
-| 5 | `11-24-dashboard-t5-activity-log-service` | T5 新增轻量活动日志 service | 阶段 3 / P1 | 4=Go | 事件可落盘/查询、重启不丢、门禁通过 |
-| 6 | `11-24-dashboard-t6-weekly-review-export` | T6 实现周/月回顾自动导出 | 阶段 3 / P1 | 5 | 可导出含来源与口径的回顾摘要（与 7 并行） |
-| 7 | `11-24-dashboard-t7-todo-rhythm-metrics` | T7 增加待办节奏指标 | 阶段 3 / P1 | 5 | 积压与完成率可见、数值可核对（与 6 并行） |
-| 8 | `11-24-dashboard-t8-rule-based-alerts` | T8 试点规则驱动的异常提醒 | 阶段 4 / P2 | 6、7 | 阈值可配置、提醒可复现、无误报淹没 |
-| 9 | `11-24-dashboard-t9-nl-query-pilot` | T9 试点自然语言问数（L1 建议级） | 阶段 4 / P2 | 8 | 回答可核对来源、无任何写操作 |
-| 10 | `11-24-dashboard-t10-command-palette-glance` | T10 增加命令面板/快捷键速览 | 阶段 4 / P2 | 9 | 一次快捷键可见并复制 3 个关键数字 |
-| 11 | `11-24-dashboard-t11-dsh-sidecar-poc` | T11 验证 DSH 旁路集成只读 PoC | 阶段 4 / P2 | 10 | 给出扩大/停止的对比结论，主链路不变 |
+| 5 | `11-24-dashboard-t5-activity-log-service` | T5 新增轻量活动日志 service — **已终止（T4=No-Go，2026-12-14）** | 阶段 3 / P1 | 4=Go | 事件可落盘/查询、重启不丢、门禁通过 |
+| 6 | `11-24-dashboard-t6-weekly-review-export` | T6 实现周/月回顾自动导出 — **已终止（T4=No-Go，2026-12-14）** | 阶段 3 / P1 | 5 | 可导出含来源与口径的回顾摘要（与 7 并行） |
+| 7 | `11-24-dashboard-t7-todo-rhythm-metrics` | T7 增加待办节奏指标 — **已终止（T4=No-Go，2026-12-14）** | 阶段 3 / P1 | 5 | 积压与完成率可见、数值可核对（与 6 并行） |
+| 8 | `11-24-dashboard-t8-rule-based-alerts` | T8 试点规则驱动的异常提醒 — **已终止（T4=No-Go，2026-12-14）** | 阶段 4 / P2 | 6、7 | 阈值可配置、提醒可复现、无误报淹没 |
+| 9 | `11-24-dashboard-t9-nl-query-pilot` | T9 试点自然语言问数（L1 建议级） — **已终止（T4=No-Go，2026-12-14）** | 阶段 4 / P2 | 8 | 回答可核对来源、无任何写操作 |
+| 10 | `11-24-dashboard-t10-command-palette-glance` | T10 增加命令面板/快捷键速览 — **已终止（T4=No-Go，2026-12-14）** | 阶段 4 / P2 | 9 | 一次快捷键可见并复制 3 个关键数字 |
+| 11 | `11-24-dashboard-t11-dsh-sidecar-poc` | T11 验证 DSH 旁路集成只读 PoC — **已终止（T4=No-Go，2026-12-14）** | 阶段 4 / P2 | 10 | 给出扩大/停止的对比结论，主链路不变 |
 
 依赖链：`0 → 1 → (2, 3) → 4 → 5 → (6, 7) → 8 → 9 → 10 → 11`
 
@@ -61,3 +61,5 @@ T4 在 P0 上线两周后判定：每周主动打开次数 ≥2，且至少一�
 更新（2026-11-26）：T1–T3 已归档，阶段 1 P0 已上线；T4（`11-24-dashboard-t4-go-no-go-gate`）已激活（`in_progress`），判定日 **2026-12-14 09:07**，观察期 W1 `11-30 ~ 12-06` / W2 `12-07 ~ 12-13`，适应期 `11-26 ~ 11-29` 不计入。埋点部署硬约束：**2026-11-30 00:00 前**上线并验证通过，观察期内冻结概览面板功能与埋点逻辑；逾期未部署按 D7 直接判 No-Go。T5–T11 保持 `planning`，须待 T4 结论显式解锁或显式终止。
 
 更新（2026-11-27）：桌面安装版已重新构建并实机验证埋点生效，日志绝对路径 `D:/Program Files/WorkBench/data/overview_opens.log`（`dataDir` 相对进程工作目录解析，**非仓根 `data/`**）；适应期 11-27 的 13 条记录按 D6 排除。判定日 timer 已重建为 `0df4efb0` 并固化该绝对路径。T4 仍保持 `in_progress` 至判定日，不提前归档。
+
+更新（2026-12-14 判定日）：**T4 判定 No-Go**。G1 达标（W1=4 次、W2=5 次，各自 ≥2）；G2 零有效案例（`observation.md` §3 观察期全程无当天记录，判定日禁补写）；两条须同时满足 → 按 T4 PRD §2/D7 判 **No-Go**。依据见 `.trellis/tasks/11-24-dashboard-t4-go-no-go-gate/decision.md`。**T5–T11 已按 D8 做纯文档级终止**（§2 顺序表 5–11 行标注 + 各子任务 PRD 顶部终止横幅），不碰 `task.json`、不归档、不改状态机；如需重启须先显式推翻 T4 判定并修订协议。父任务层面后续投入停止，仅 T1–T3 已交付的看板能力保留；T4 本身结论产出后走 `/trellis:finish-work` 归档。
