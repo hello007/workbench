@@ -1404,10 +1404,10 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
-      let rejectConfirm
-      ElMessageBox.confirm.mockImplementationOnce(
-        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
-      )
+      // 首弹用永不 settle 的 pending promise（真实 EP 语义：ElMessageBox.close()
+      // 静态方法只置 visible=false，不经 handleAction，confirm promise 挂起无
+      // reject——收起语义由切换 watch 自管完成，测试不得手工 reject 补偿）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
       eventHandlers['chat-approval:request']({
         requestId: 'req-collapse', chatSessionId: 'chatsession-new', taskId: 't-1',
         toolName: 'Bash', input: {}, description: ''
@@ -1415,22 +1415,19 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
 
-      // 切走（真实 EP：ElMessageBox.close() 关闭当前实例并 reject 'close'——该
-      // reject 值依赖弹窗配置 distinguishCancelAndClose: true，缺省时 close()
-      // 同样 reject 'cancel'，收起链整体失效；配置断言见上方非模态守卫用例）
+      // 切走触发收起链（distinguishCancelAndClose: true 配置断言见上方非模态守卫
+      // 用例，X 按钮路径依赖该配置分流）
       const store = useAiChatStore()
       store.selectChatSession('chatsession-old')
       await flushPromises()
       expect(ElMessageBox.close).toHaveBeenCalledTimes(1)
 
-      // 模拟 close() 引发的 reject 'close'（收起标志已置，分流为收起）
-      rejectConfirm('close')
-      await flushPromises()
-
-      // 收起不是取消：不发任何应答，请求滞留队首等待切回重弹
+      // 收起不是取消：不发任何应答，请求滞留队首等待切回重弹；收起由 watch 自管
+      // 完成——busy 复位、展示态清空、收起标志置后即清
       expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
       const setup = wrapper.vm.$.setupState
       expect(setup.approvalQueue.map(r => r.requestId)).toEqual(['req-collapse'])
+      expect(setup.approvalBusy).toBe(false)
       expect(setup.collapsedApprovalRequestId).toBe('')
     })
 
@@ -1439,10 +1436,9 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
-      let rejectConfirm
-      ElMessageBox.confirm.mockImplementationOnce(
-        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
-      )
+      // 首弹 pending（真实 EP：静态 close 后 confirm promise 挂起无 reject，
+      // 切走收起由 watch 自管完成）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
       eventHandlers['chat-approval:request']({
         requestId: 'req-repop', chatSessionId: 'chatsession-new', taskId: 't-1',
         toolName: 'Bash', input: {}, description: ''
@@ -1452,8 +1448,7 @@ describe('AiChatPanel.vue', () => {
       const store = useAiChatStore()
       store.selectChatSession('chatsession-old')
       await flushPromises()
-      rejectConfirm('close')
-      await flushPromises()
+      expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
 
       // 切回：队首属新选中会话即重弹同一请求，重弹后点「允许」照常应答
       ElMessageBox.confirm.mockResolvedValueOnce()
@@ -1464,15 +1459,42 @@ describe('AiChatPanel.vue', () => {
       expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-repop', 'chatsession-new', true)
     })
 
+    it('对照：无收起标志的 reject \'close\'（用户点右上角 X）走显式拒绝，队列清空照旧', async () => {
+      wrapper = createWrapper()
+      await flushPromises()
+      await selectFirstDirectory(wrapper)
+
+      // 首弹捕获 reject（模拟用户点 X：handleClose → handleAction('close') →
+      // reject 'close'，无收起标志命中）
+      let rejectConfirm
+      ElMessageBox.confirm.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
+      )
+      eventHandlers['chat-approval:request']({
+        requestId: 'req-x-deny', chatSessionId: 'chatsession-new', taskId: 't-1',
+        toolName: 'Bash', input: {}, description: ''
+      })
+      await flushPromises()
+      expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+
+      rejectConfirm('close')
+      await flushPromises()
+
+      // X 是显式拒绝：发 deny 应答，请求出队（与收起路径「保留队列」对照）
+      expect(RespondChatApprovalForSession).toHaveBeenCalledWith('req-x-deny', 'chatsession-new', false)
+      const setup = wrapper.vm.$.setupState
+      expect(setup.approvalQueue.map(r => r.requestId)).toEqual([])
+      expect(setup.approvalBusy).toBe(false)
+    })
+
     it('展示中切目录：目录变化无条件收起（不等会话列表重载），零应答且不重弹', async () => {
       wrapper = createWrapper()
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
-      let rejectConfirm
-      ElMessageBox.confirm.mockImplementationOnce(
-        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
-      )
+      // 首弹 pending（真实 EP：静态 close 后 confirm promise 挂起无 reject，
+      // 收起由切换 watch 自管完成）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
       eventHandlers['chat-approval:request']({
         requestId: 'req-dir-collapse', chatSessionId: 'chatsession-new', taskId: 't-1',
         toolName: 'Bash', input: {}, description: ''
@@ -1492,14 +1514,11 @@ describe('AiChatPanel.vue', () => {
       // 收起动作已发生（真实 EP 重复 close 为无害 no-op，此处断言「至少收到一次」）
       expect(ElMessageBox.close).toHaveBeenCalled()
 
-      // close 引发的 reject 'close'（收起标志已按展示中请求置位）
-      rejectConfirm('close')
-      await flushPromises()
-
       // 收起不是取消：零应答、请求滞留队首；窗口态 + 目录列表双重门控拦截重弹
       expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
       const setup = wrapper.vm.$.setupState
       expect(setup.approvalQueue.map(r => r.requestId)).toEqual(['req-dir-collapse'])
+      expect(setup.approvalBusy).toBe(false)
       expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
     })
 
@@ -1508,10 +1527,9 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
-      let rejectConfirm
-      ElMessageBox.confirm.mockImplementationOnce(
-        () => new Promise((_resolve, reject) => { rejectConfirm = reject })
-      )
+      // 首弹 pending（真实 EP：静态 close 后 confirm promise 挂起无 reject，
+      // 收起由切换 watch 自管完成）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
       eventHandlers['chat-approval:request']({
         requestId: 'req-dir-repop', chatSessionId: 'chatsession-new', taskId: 't-1',
         toolName: 'Bash', input: {}, description: ''
@@ -1524,8 +1542,6 @@ describe('AiChatPanel.vue', () => {
         { id: 'chatsession-dir2', directoryId: 'chatdir-2', title: '目录二会话', cwd: 'C:\\w', createdAt: 5, updatedAt: 500 }
       ])
       store.selectChatDirectory('chatdir-2')
-      await flushPromises()
-      rejectConfirm('close')
       await flushPromises()
       expect(RespondChatApprovalForSession).not.toHaveBeenCalled()
 
@@ -1547,15 +1563,14 @@ describe('AiChatPanel.vue', () => {
       // chat-approval:cancelled 撤出队列（弹窗保留）后队首漂移为他会话 reqC，
       // 切走时标志错挂 reqC：reqA 的 close 落 deny 分支；陈旧标志在 reqA 应答
       // 收尾不清，reqC 弹出后点 X 被误判为收起（deny 不发、弹窗重弹、轮次滞留
-      // requires_action）。修复后收起目标恒为展示中请求（弹出时闭包捕获）。
+      // requires_action）。修复后收起目标恒为展示中请求（watch 闭包捕获）。
       wrapper = createWrapper()
       await flushPromises()
       await selectFirstDirectory(wrapper)
 
-      let rejectA
-      ElMessageBox.confirm.mockImplementationOnce(
-        () => new Promise((_resolve, reject) => { rejectA = reject })
-      )
+      // 首弹 pending（真实 EP：静态 close 后 confirm promise 挂起无 reject，
+      // reqA 的收起由切换 watch 自管完成）
+      ElMessageBox.confirm.mockImplementationOnce(() => new Promise(() => {}))
       eventHandlers['chat-approval:request']({
         requestId: 'req-a', chatSessionId: 'chatsession-new', taskId: 't-a',
         toolName: 'Bash', input: {}, description: ''
@@ -1583,9 +1598,7 @@ describe('AiChatPanel.vue', () => {
       await flushPromises()
       expect(ElMessageBox.close).toHaveBeenCalledTimes(1)
 
-      rejectA('close')
-      await flushPromises()
-      // reqA 已撤出队列：收起分支不回队、不发任何应答（尤其不得发 deny）
+      // reqA 已撤出队列：收起（watch 自管）不回队、不发任何应答（尤其不得发 deny）
       expect(RespondChatApprovalForSession).not.toHaveBeenCalledWith('req-a', 'chatsession-new', false)
       const setup = wrapper.vm.$.setupState
       expect(setup.collapsedApprovalRequestId).toBe('')

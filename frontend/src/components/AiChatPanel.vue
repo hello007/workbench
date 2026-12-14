@@ -1585,11 +1585,13 @@ const onTaskDone = async (result) => {
 // 轮终态 settle 链路不受前端调度影响。
 const approvalQueue = ref([])
 const approvalBusy = ref(false)
-// 收起暂存标志：切走会话时经 ElMessageBox.close() 程序性关闭展示中弹窗，
-// 该 requestId 收到的 reject 'close' 视为收起而非拒绝——不发任何应答，请求放回
-// 队首待切回重弹。用户点右上角 X 关闭按钮同样 reject 'close' 但无此标志，仍按
-// 显式拒绝应答 deny（弹窗非模态无遮罩，Esc 已被 closeOnPressEscape 禁用，
-// 'close' 只来自程序性收起与 X 按钮，两条路径可靠分流）。
+// 收起暂存标志：切走会话/目录时程序性收起展示中弹窗（收起语义在切换 watch 内
+// 自管完成，见下方 watch 注释——ElMessageBox.close() 静态方法不会 reject promise）。
+// 标志仅服务一条竞态兜底路径：若用户点右上角 X 与切走几乎同时发生（X 的
+// reject 'close' 晚于 watch 落到 processApprovalQueue 的 catch），标志命中则该
+// 迟到 reject 仍按收起幂等处理而非误发 deny。正常收起路径标志随自管同步置清，
+// 无残留；X 单独点击无标志，恒走显式拒绝 deny（弹窗非模态无遮罩，Esc 已被
+// closeOnPressEscape 禁用）。
 const collapsedApprovalRequestId = ref('')
 // 展示中请求（processApprovalQueue 从队首取项弹出时捕获，应答收尾清空）：收起
 // 标志与 watch 收起动作的比对基准恒为「此刻弹窗真正展示的请求」，而非队首——
@@ -1701,10 +1703,13 @@ const processApprovalQueue = async () => {
     allowed = true
   } catch (reason) {
     if (reason === 'close' && collapsedApprovalRequestId.value === req.requestId) {
-      // 切走会话的程序性收起：收起不是取消——不发任何应答。仍在队列的请求放回
-      // 队首（顺序不变）等切回重弹；已被 chat-approval:cancelled 撤出队列的展示
-      // 中请求无应答义务（轮终态 settle 链已自动拒绝），直接丢弃不回队，防僵尸
-      // 请求复活重弹。busy 复位后重新调度（此刻队首若属旧会话，门控自会拦住）。
+      // 竞态兜底：正常收起已在切换 watch 内自管完成（ElMessageBox.close() 静态
+      // 方法不 reject promise，catch 常规不可达）；仅当用户点 X 与切走几乎同时、
+      // X 的 reject 'close' 晚于 watch 自管落到此处且标志仍命中时进入。收起不是
+      // 取消——不发任何应答。仍在队列的请求放回队首（顺序不变）等切回重弹；
+      // 已被 chat-approval:cancelled 撤出队列的展示中请求无应答义务（轮终态
+      // settle 链已自动拒绝），直接丢弃不回队，防僵尸请求复活重弹。与 watch
+      // 自管重复执行的各步均幂等（some 比对回队、busy 复位、标志清空、重调度）。
       collapsedApprovalRequestId.value = ''
       displayedApprovalReq = null
       if (approvalQueue.value.some(r => r.requestId === req.requestId)) {
@@ -1748,7 +1753,9 @@ const processApprovalQueue = async () => {
 // 收起不是取消：不发 chat-approval 应答，轮终态 chat-approval:cancelled 撤队列
 // 链路照常生效。收起目标恒为展示中请求（displayedApprovalReq 闭包捕获），队首
 // 漂移不影响——展示中请求即使已被 cancelled 撤出队列（弹窗按既有口径保留展示），
-// 切走也照样收起，且收起分支对已不在队列的请求不回队、不应答。
+// 切走也照样收起，且收起对已不在队列的请求不回队、不应答（真机缺陷修复：收起
+// 语义在 watch 内自管完成，processApprovalQueue 的 catch 收起分流仅作 X 与切走
+// 同帧竞态的幂等兜底）。
 watch(
   [() => aiChatStore.selectedChatSessionId, () => aiChatStore.selectedChatDirectoryId],
   ([selSession, selDir], [prevSession, prevDir]) => {
@@ -1757,8 +1764,22 @@ watch(
     if (approvalBusy.value && displayedApprovalReq &&
         (dirChanged ||
          (sessionChanged && approvalDisplaySession(displayedApprovalReq) !== selSession))) {
+      // 程序性收起（收起不是取消，不发任何应答）。ElMessageBox.close() 静态方法
+      // （EP messageBox.mjs）只调 vm.doClose() 置 visible=false——不经 handleAction、
+      // state.action 为空，emit('action') 条件不成立，confirm promise 永不 settle。
+      // 收起语义不能等 reject('close') 落 catch，必须在此自管完成：busy 复位、
+      // 请求放回队首（顺序不变，已被 chat-approval:cancelled 撤出队列的不回队，
+      // 防僵尸复活）、展示态与收起标志清空，随后由下方统一调度按门控决定滞留或
+      // 重弹。pending 的 confirm promise 就此废弃挂起（无 rejection，无泄漏面）。
       collapsedApprovalRequestId.value = displayedApprovalReq.requestId
       ElMessageBox.close()
+      const collapsedReq = displayedApprovalReq
+      approvalBusy.value = false
+      displayedApprovalReq = null
+      if (approvalQueue.value.some(r => r.requestId === collapsedReq.requestId)) {
+        approvalQueue.value = [collapsedReq, ...approvalQueue.value.filter(r => r.requestId !== collapsedReq.requestId)]
+      }
+      collapsedApprovalRequestId.value = ''
     }
     processApprovalQueue()
   }
