@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-6.md`
-- **Total Sessions**: 292
+- **Total Sessions**: 293
 - **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-6.md` | ~207 | Active |
+| `journal-6.md` | ~243 | Active |
 | `journal-5.md` | ~1975 | Archived |
 | `journal-4.md` | ~1973 | Archived |
 | `journal-3.md` | ~1974 | Archived |
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 293 | 2026-12-14 | 审批弹窗非模态化 + W6 可达性修复 + 真机复验收口 | `a22276a7`, `a6d809e4`, `ef89e3bc`, `83db9de4` | `master` |
 | 292 | 2026-12-14 | ACP 遗留缺陷清扫（DEF-6/7/8/9 + R1 子会话落索引） | `dabf7938`, `50278d3a` | `master` |
 | 291 | 2026-12-13 | ACP P2 阶段整体验收 + 缺陷修复（W1-W6） | `c9082a9a`, `68666d10` | `master` |
 | 290 | 2026-12-13 | 网页地址缓存：目录宽度拖拽 + 卡片视图与详情抽屉 | `be76d49d` | `liuyang/feat/optimize` |

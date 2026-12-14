@@ -205,3 +205,39 @@ DEF-6+R1 子会话落索引（ParentID 一举修四：重启投影重建/孙代 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 293: 审批弹窗非模态化 + W6 可达性修复 + 真机复验收口
+
+**Date**: 2026-12-14
+**Task**: 审批弹窗非模态化 + W6 可达性修复 + 真机复验收口
+**Branch**: `master`
+
+### Summary
+
+W6 真机缺口修复：审批弹窗 modal:false + :has 容器穿透（两层全屏容器）+ distinguishCancelAndClose（收起不再误发 deny）。真机复验：W3 防误关（人工目视）/W6 切走收起+切回重弹/B② 子气泡（DEF-2 确证）/B④ 取消/B⑤ 删除级联全项 PASS，P2 阶段正式收口。残留：演示仓两个早期诊断轮 worktree（DEF-6 同源，删对应诊断会话即回收）。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a22276a7` | (see git log) |
+| `a6d809e4` | (see git log) |
+| `ef89e3bc` | (see git log) |
+| `83db9de4` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
