@@ -1,0 +1,2 @@
+{"file": "docs/spec/confirm-dialog.md", "reason": "EP 2.14 MessageBox 形态守卫约定（modal/驻留语义）"}
+{"file": "docs/spec/ai-chat-service.md", "reason": "§11 DEF-9/W6 审批调度契约（本修复只解除交互锁死，调度逻辑零改动）"}
