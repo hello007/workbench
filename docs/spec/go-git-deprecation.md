@@ -96,4 +96,4 @@ key := commitHistoryCacheKey(gitRoot, head)
 | 性能锚点 | HasRemotesBatch NF1（100 仓库 < 3s）：纯 Go config 解析与 go-git 同为文件 IO，等价达标 |
 | 依赖收益 | go-git/go-billy/gcfg 全链移除，免后续 v6 跟踪 |
 
-研究依据：`.trellis/tasks/10-21-go-git-v6-upgrade/research/`（consumer-api-inventory.md + go-git-v6-migration.md）。
+研究依据：`tasks/archive/2026-12/2026-10-21-go-git-v6-upgrade/research/`（consumer-api-inventory.md + go-git-v6-migration.md）。

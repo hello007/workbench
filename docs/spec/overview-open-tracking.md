@@ -1,7 +1,7 @@
 # 概览面板主动打开埋点契约（T4 Go/No-Go 门槛取证）
 
 > 适用范围：个人数据看板 T4「按 Go/No-Go 门槛验证 P0 使用闭环」的 G1 取证链路，以及判 Go 后 T5 复用该日志器的扩展。
-> 决策真相源：`.trellis/tasks/11-24-dashboard-t4-go-no-go-gate/prd.md`（D1–D9 / C1–C13 / AC1–AC13）。
+> 决策真相源：`tasks/archive/2026-12/2026-11-24-dashboard-t4-go-no-go-gate/prd.md`（D1–D9 / C1–C13 / AC1–AC13）。
 > 本文档只描述**可执行的跨层契约**，不含判定结论；判定协议与 `observation.md` 由 T4 任务目录承载。
 > 建立日期：2026-11-27。
 
@@ -15,7 +15,7 @@
 | 生成产物 | `frontend/wailsjs/go/main/App.js`、`App.d.ts` | 新增方法须两处手同步；无新增 `model/` 导出 struct，`models.ts` 不变 |
 | 存储接入 | `service/overview_open_log.go`、`data/overview_opens.log`、`.gitignore` | 新增 append-only JSONL 旁路观测面，须明确写入豁免口径与忽略规则 |
 | 前端信箱 | `frontend/src/store/ui.js`、`OverviewView.vue`、`ActivityBar.vue`、`Home.vue` | 新增「进入来源」一次性信箱，用于区分主动/被动进入 |
-| 判定日读取 | `.trellis/tasks/archive/2026-12/11-24-dashboard-t4-go-no-go-gate/`（`observation.md` + `decision.md`，2026-12-14 判定 No-Go 后归档） | 判定任务只读日志按 `date` 归 W1/W2 两段，不新增 RPC 出口 |
+| 判定日读取 | `tasks/archive/2026-12/2026-11-24-dashboard-t4-go-no-go-gate/`（`observation.md` + `decision.md`，2026-12-14 判定 No-Go 后归档） | 判定任务只读日志按 `date` 归 W1/W2 两段，不新增 RPC 出口 |
 
 ## 2. Signatures（单点真相源）
 

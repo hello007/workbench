@@ -489,7 +489,7 @@ cd frontend && npm run test:coverage
 
 - 推送前先 `git fetch origin` 再 `git rebase origin/master`，禁止 merge 提交与对共享 `master` 强制推送。
 - 变更 `App` 方法签名或 `model/` 导出 struct 字段时，同步更新前端消费面。
-- 任务与规范沉淀走 Trellis 工作流，深度契约写入 `docs/spec/`。
+- 任务管理走 aof 工作流（`python .aof/scripts/task.py`），规范沉淀写入 `docs/spec/`。
 
 ## 许可证
 

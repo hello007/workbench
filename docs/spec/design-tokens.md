@@ -147,4 +147,4 @@ html.dark {
 
 ## 沉淀来源
 
-2026-09-16 WorkBench 界面视觉现代化重做（任务 `.trellis/tasks/09-16-workbench`）：主色换靛蓝系、Geist 字体、暗色阴影着色、Element Plus 同步。过程中发现 `--terminal-bg` 与 `useTerminal.js` 锁定关系、Element Plus `--el-*` 须同步、冷暖灰统一三条硬约束值得固化为契约。
+2026-09-16 WorkBench 界面视觉现代化重做（任务 `tasks/archive/2026-12/2026-09-16-workbench`）：主色换靛蓝系、Geist 字体、暗色阴影着色、Element Plus 同步。过程中发现 `--terminal-bg` 与 `useTerminal.js` 锁定关系、Element Plus `--el-*` 须同步、冷暖灰统一三条硬约束值得固化为契约。

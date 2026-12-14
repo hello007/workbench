@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-09-23-roadmap-tick-sync",
+  "slug": "roadmap-tick-sync",
+  "title": "子2：路线图已完成项勾选同步",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-09-23T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:47+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "docs/路线图.md 提交历史增强复选框未勾选但子项（搜索/作者/日期/文件过滤）已全部完成，需勾选并核对其他滞后条目",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P2",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": "09-23-cleanup-docs-stability",
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-09-23T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-09-23T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:47+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 09-23-roadmap-tick-sync）"
+    }
+  ],
+  "rev": 1
+}

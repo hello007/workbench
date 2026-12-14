@@ -1,1 +1,0 @@
-{"file": "docs/spec/test-coverage-gate.md", "reason": "前端测试覆盖率 ≥70% 硬失败(exclude wailsjs);主题切换逻辑(store resolvedTheme + class toggle + matchMedia 监听)须测试覆盖"}

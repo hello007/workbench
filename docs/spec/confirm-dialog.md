@@ -1,7 +1,7 @@
 # 确认型弹框消费契约（ElMessageBox.confirm）
 
 > 沉淀来源：任务 10-20-ep-2-14-5-e2e（EP 2.14.5 升级确认型弹框行为全仓回归排查，2026-10-20）。
-> 逐处核对表见 `.trellis/tasks/10-20-ep-2-14-5-e2e/research/ep-confirm-consumers.md`（15 处 A 类 + B 类 E2E 断言面）。
+> 逐处核对表见 `tasks/archive/2026-12/2026-10-20-ep-2-14-5-e2e/research/ep-confirm-consumers.md`（15 处 A 类 + B 类 E2E 断言面）。
 
 ## 1. 背景定性
 

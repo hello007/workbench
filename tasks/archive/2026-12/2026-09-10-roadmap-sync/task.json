@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-09-10-roadmap-sync",
+  "slug": "roadmap-sync",
+  "title": "路线图与功能说明同步核对",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-09-10T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:44+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "路线图.md 多处 Git 基础功能(提交推送/分支管理/暂存区 diff)仍标 [ ] 未完成,但功能说明.md 第4节显示已实现。核对实际代码实现状态,补勾选完成项,修正未完成项描述,使路线图反映真实进度。同时评估未完成子项是否纳入后续迭代。",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P2",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": "09-10-wb-phase-iteration",
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-09-10T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-09-10T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:44+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 09-10-roadmap-sync）"
+    }
+  ],
+  "rev": 1
+}

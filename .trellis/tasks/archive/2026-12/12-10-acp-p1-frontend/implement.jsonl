@@ -1,9 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "子会话投影、requestId+eventSeq 二维判别、问题审批来源与子成本展示契约"}
-{"file": "docs/spec/e2e-testing.md", "reason": "fixtures 单一入口、mock 单一数据源、语义锚与禁下标/固定等待、vitest test.exclude 同步"}
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "model struct/App 签名变更时同步 wailsjs 三处；用户态回退基础类型禁具名 string"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "前端 70% 硬失败门禁不降级"}
-{"file": "docs/spec/frontend-visual-conventions.md", "reason": "输入底栏 flex 约束链、语义锚、图标与列表面板渲染纪律"}
-{"file": "docs/spec/dashboard-metrics.md", "reason": "子成本不进入 M4 聚合，父成本口径不变"}
-{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.7 前端入口、分桶渲染、恢复与 E2E 语义锚详细设计"}
-{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 6 实现边界与第 7 节硬边界"}
-{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/research/p1-frontend-entry-and-e2e.md", "reason": "前端入口、分桶渲染、来源卡片与 E2E 语义锚取证及既有下标断言冲突点"}

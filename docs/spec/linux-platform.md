@@ -107,6 +107,6 @@ echo "" > frontend/dist/index.html // 冒烟测试 Glob assets/*.js 必红
 
 ## 相关
 
-- PRD：`.trellis/tasks/09-22-linux/prd.md`（四决策：先浏览器后桌面、WSL2 验证、tar.gz、剪贴板+Obsidian 进一期）
+- PRD：`tasks/archive/2026-12/2026-09-22-linux/prd.md`（四决策：先浏览器后桌面、WSL2 验证、tar.gz、剪贴板+Obsidian 进一期）
 - [cross-layer-contracts.md](cross-layer-contracts.md)：wailsjs 绑定同步规则（本次未触，因平台化均为实现内部）
 - [browser-channel.md](browser-channel.md)：serve 模式无 GUI 依赖的运行态契约

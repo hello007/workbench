@@ -1,6 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "核查事件出口、requestId+eventSeq 二维判别、workState/stopReason、DAG 与 gate 语义在 worktree 引入后零回归；父子 sessionId 投影不漂移"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "核查三新增错误码完成 model/app_error.go、frontend/src/utils/error.js（ErrorCode + WARNING_CODES）与本文档三处同步，warning 分流与 Warn 日志到位"}
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "核查无新增 model 导出字段、App 方法、wailsjs 三处与设置段变更；若实现越界须回到单点同步规则"}
-{"file": "docs/spec/browser-channel.md", "reason": "核查 applySink 仅复核零改动、无新带事件 service、事件仍走 EventSink；server/ws.go 与 WSHub seq 零改动"}
-{"file": "docs/spec/e2e-testing.md", "reason": "核查新增/既有 E2E 用例语义锚、单一 mock 数据源、禁 waitForTimeout / nth 下标；不新增 spec 目录故 test.exclude 零改动"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "核查后端四层与前端四指标门禁仍通过，新增工作目录逻辑不靠削弱断言换绿"}

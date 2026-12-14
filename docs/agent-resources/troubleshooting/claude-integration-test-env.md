@@ -43,7 +43,7 @@ env.update(cfg.get('env') or {})
 
 验证（2026-12-09，ACP P1 工具面 Spike）：修正前三轮均 `Not logged in`；修正后同一命令真实调用成功，三问全部取证通过。
 
-> **agent 纪律**：在本仓从 agent 会话内 spawn claude CLI 子进程前，先查 `docs/agent-resources/index-troubleshooting.md`；发现上述宿主变量即按本节构造干净环境，不得把 `Not logged in` 直接判为凭据缺失。原始踩坑记录另见 `.trellis/tasks/archive/2026-10/10-22-agent-interactive-session/research/claude-cli-streaming-input.md:225`。
+> **agent 纪律**：在本仓从 agent 会话内 spawn claude CLI 子进程前，先查 `docs/agent-resources/index-troubleshooting.md`；发现上述宿主变量即按本节构造干净环境，不得把 `Not logged in` 直接判为凭据缺失。原始踩坑记录另见 `tasks/archive/2026-12/2026-10-22-agent-interactive-session/research/claude-cli-streaming-input.md:225`。
 
 ## 临时解法（agent 行动手册）
 

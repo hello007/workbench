@@ -5,7 +5,7 @@
 markdown 预览的 mermaid 图表渲染链（`FilePreviewRenderer.vue` 单组件消费）。mermaid 11.17.2 → 12.2.0 major 升级时的消费面适配契约与后续 12.x 维护规则。
 
 - 升级动机：katex 传递链漏洞清零（GHSA-238p-pmpm-9mq7，mermaid ≤12.1.0 依赖漏洞区间 katex 0.11.0–0.18.1；12.2.0 起 katex `^0.18.0` 落 0.18.11 出区间）
-- 完整 breaking 核对表见任务存档：`.trellis/tasks/archive`（10-21-mermaid-12/research/mermaid12-upgrade.md）
+- 完整 breaking 核对表见任务存档：`tasks/archive/2026-12/`（10-21-mermaid-12/research/mermaid12-upgrade.md）
 
 ## 2. 消费面签名（唯一合法 API 面）
 
