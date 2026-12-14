@@ -19,10 +19,7 @@
 - **[技术债务名称]**：[简要描述代码、架构或文档中已知但暂未处理的技术债务及补齐建议]。
 -->
 
-- **[useSessionState 面板白名单缺项]**：`frontend/src/composables/useSessionState.js` 的 `VALID_PANELS` 仅含前 7 个面板，缺 `branchcompare` / `todo` / `prompts`，崩溃恢复时这些面板的 activePanel 被判非法回退 `directory`；建议改为从 `frontend/src/store/sidebarPanels.js` 的 `SIDEBAR_PANELS` 派生（与 11-20-e2e-sidebar-panels 同源方案一致）。
 - **[组件单测硬编码侧边栏名单]**：`ActivityBar.spec.js:132/272/286`、`SettingsPanel.spec.js:810`、`Home.spec.js:1578` 各写一份面板 id 列表（部分仅 9 项，靠 `normalizeSidebarOrder` 补齐形成假通过），存在与 E2E 同类漂移风险；是否改为派生需先决定「字面量断言钉住产品决策」与「同源防漂移」的取舍，并据此决定是否把 `scripts/check-e2e-sidebar-panels.mjs` 扫描面扩展到组件单测。
-- **[孙代委派生产路径（原 R1）已修复]**：子会话落会话索引（`ChatSession.ParentID`，2026-12-13 任务 12-13-acp-def-6-7-8-9-r1）后孙代委派经索引可解析父 cwd，不再恒报 `E_CHAT_WORKTREE_NOT_GIT_REPO`；后端断言 `TestDelegateWorktree_GrandchildCwd` 在册，真机孙代委派串联可随下轮复验自然覆盖。
-- **[滞留审批无跨会话 UI 提示]**：审批弹窗按会话隔离调度后（12-13-acp-p2-def-1-4 W6），其他会话的滞留审批用户无感知需切会话处理；后端 `settleApprovals` 链保证有界不永久滞留，若需提示可后续加角标/红点（来源同任务 R2）。
 
 ## 更新时机
 
