@@ -1,0 +1,2 @@
+{"file": "docs/spec/e2e-testing.md", "reason": "核验 §12.4 双域规则与扫描器行为一致"}
+{"file": "docs/spec/check-dep-consistency.md", "reason": "脚本改动先过 --selftest 的仓规（check-dep-consistency.mjs 同类守护脚本先例）"}
