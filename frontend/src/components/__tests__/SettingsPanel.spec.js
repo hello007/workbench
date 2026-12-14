@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import SettingsPanel from '../SettingsPanel.vue'
 import AuditHistoryDialog from '../AuditHistoryDialog.vue'
 import { useUiStore, useSettingsStore, DEFAULTS, DIFF_TOOL_PRESETS } from '../../store'
+import { SIDEBAR_PANELS } from '../../store/sidebarPanels'
 
 vi.mock('element-plus', async () => {
   const actual = await vi.importActual('element-plus')
@@ -351,7 +352,7 @@ describe('SettingsPanel.vue', () => {
     // 8 可自定义 + 5 固定（含 Alt+1..9 侧边栏面板切换说明行；快捷键行不含侧边栏
     // 顺序行——后者为独立 sidebar-order-item）
     expect(wrapper.findAll('.shortcut-item:not(.sidebar-order-item)').length).toBe(13)
-    expect(wrapper.findAll('.sidebar-order-item').length).toBe(11)
+    expect(wrapper.findAll('.sidebar-order-item').length).toBe(SIDEBAR_PANELS.length)
   })
 
   it('loadSettings 失败时 gpuEnabled 回退 true', async () => {
@@ -807,7 +808,10 @@ describe('SettingsPanel.vue', () => {
 
 // ---- 侧边栏顺序调整区（快捷键 tab 内；上移/下移相邻交换 + 恢复默认）----
 describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
-  const DEFAULT_IDS = ['directory', 'ai', 'ai-chat', 'toolbox', 'assets', 'dashboard', 'stats', 'branchcompare', 'todo', 'personal-data', 'overview']
+  // 默认顺序自真相源派生（settings.spec.js 同款先例），新增面板零修改跟随
+  const DEFAULT_IDS = SIDEBAR_PANELS.map(p => p.id)
+  const labelOf = (id) => SIDEBAR_PANELS.find(p => p.id === id).label
+  const rowLabel = (i, id = SIDEBAR_PANELS[i].id) => `${i + 1}. ${labelOf(id)}`
 
   let wrapper
 
@@ -833,20 +837,24 @@ describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
   it('默认顺序渲染全部面板行（编号 + label），首尾行上移/下移按钮 disabled', async () => {
     const rows = await openShortcutsTab()
     expect(rows.length).toBe(DEFAULT_IDS.length)
-    expect(rows[0].text()).toContain('1. 工作目录')
-    expect(rows[8].text()).toContain('9. 临时待办')
-    expect(rows[9].text()).toContain('10. 个人数据')
-    expect(rows[10].text()).toContain('11. 概览')
-    // 边界禁用：首行无上移、末行无下移
+    // 编号+label 自真相源派生；rows[8]/rows[9] 钉「第 9 位是 Alt 固定映射末位、
+    // 第 10 位起靠自定义快捷键补位」的产品决策边界
+    expect(rows[0].text()).toContain(rowLabel(0))
+    expect(rows[8].text()).toContain(rowLabel(8))
+    expect(rows[9].text()).toContain(rowLabel(9))
+    const last = DEFAULT_IDS.length - 1
+    expect(rows[last].text()).toContain(rowLabel(last))
+    // 边界禁用：首行无上移、末行无下移（末行下标随面板数派生）
     expect(rows[0].findAll('button').find(b => b.text().includes('上移')).attributes('disabled')).toBeDefined()
-    expect(rows[10].findAll('button').find(b => b.text().includes('下移')).attributes('disabled')).toBeDefined()
+    expect(rows[last].findAll('button').find(b => b.text().includes('下移')).attributes('disabled')).toBeDefined()
     expect(rows[0].findAll('button').find(b => b.text().includes('下移')).attributes('disabled')).toBeUndefined()
   })
 
   it('GetSettings 带 sidebarOrder 时列表按自定义顺序渲染（loadShortcuts 归一化生效）', async () => {
-    const rows = await openShortcutsTab({ sidebarOrder: ['stats', 'directory', ...DEFAULT_IDS.filter(id => id !== 'stats' && id !== 'directory')] })
-    expect(rows[0].text()).toContain('1. 仓库统计')
-    expect(rows[1].text()).toContain('2. 工作目录')
+    const head = ['stats', 'directory']
+    const rows = await openShortcutsTab({ sidebarOrder: [...head, ...DEFAULT_IDS.filter(id => !head.includes(id))] })
+    expect(rows[0].text()).toContain(rowLabel(0, 'stats'))
+    expect(rows[1].text()).toContain(rowLabel(1, 'directory'))
   })
 
   it('上移：相邻交换 + saveSidebarOrder 持久化 + DOM 即时重排', async () => {
@@ -861,7 +869,7 @@ describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
     expect(SaveSettings.mock.calls[0][0].sidebarOrder[0]).toBe('ai')
     // DOM 即时重排（orderedPanels computed 响应式）
     await nextTick()
-    expect(wrapper.findAll('.sidebar-order-item')[0].text()).toContain('1. AI 功能')
+    expect(wrapper.findAll('.sidebar-order-item')[0].text()).toContain(rowLabel(0, 'ai'))
   })
 
   it('下移：首行下移与第 2 行交换', async () => {
@@ -881,7 +889,7 @@ describe('SettingsPanel.vue - 侧边栏顺序调整区', () => {
     const { SaveSettings } = await import('../../../wailsjs/go/main/App')
     expect(SaveSettings).toHaveBeenCalledTimes(1)
     await nextTick()
-    expect(wrapper.findAll('.sidebar-order-item')[0].text()).toContain('1. 工作目录')
+    expect(wrapper.findAll('.sidebar-order-item')[0].text()).toContain(rowLabel(0))
   })
 })
 // ---- 外部 diff 工具配置 ----

@@ -19,7 +19,7 @@
 - **[技术债务名称]**：[简要描述代码、架构或文档中已知但暂未处理的技术债务及补齐建议]。
 -->
 
-- **[组件单测硬编码侧边栏名单]**：`ActivityBar.spec.js:132/272/286`、`SettingsPanel.spec.js:810`、`Home.spec.js:1578` 各写一份面板 id 列表（部分仅 9 项，靠 `normalizeSidebarOrder` 补齐形成假通过），存在与 E2E 同类漂移风险；是否改为派生需先决定「字面量断言钉住产品决策」与「同源防漂移」的取舍，并据此决定是否把 `scripts/check-e2e-sidebar-panels.mjs` 扫描面扩展到组件单测。
+（当前无欠账）
 
 ## 更新时机
 

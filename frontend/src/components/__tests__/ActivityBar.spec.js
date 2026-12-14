@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import ActivityBar from '../ActivityBar.vue'
 import { useUiStore, useSettingsStore } from '../../store'
-import { SIDEBAR_PANELS } from '../../store/sidebarPanels'
+import { SIDEBAR_PANELS, SIDEBAR_DEFAULT_ORDER } from '../../store/sidebarPanels'
 
 // Wails 事件 handler 注册表（EventsOn mock 捕获）：多设备连接数事件驱动断言用。
 // 九期起 useIPBanList 与 useIPBanSuggestions 共听 webserve-ip-banned（真实
@@ -284,14 +284,15 @@ describe('ActivityBar - 侧边栏顺序与快捷键编号提示', () => {
 
   it('默认顺序渲染且 tooltip 带编号提示（Alt+1..9 按序拼接）', () => {
     const wrapper = createWrapper()
-    const defaultIds = SIDEBAR_PANELS.map((p) => p.id)
-    expect(panelIds(wrapper)).toEqual(defaultIds)
+    expect(panelIds(wrapper)).toEqual(SIDEBAR_DEFAULT_ORDER)
     const hints = tooltipTexts(wrapper)
-    expect(hints[0]).toBe('工作目录 (Alt+1)')
-    expect(hints[8]).toBe('临时待办 (Alt+9)')
+    // label 自真相源派生（单点改名）；「编号仅覆盖前 9 位」是产品决策
+    // （sidebarShortcutIndex 只认 1-9），以下标结构钉保留。
+    expect(hints[0]).toBe(`${SIDEBAR_PANELS[0].label} (Alt+1)`)
+    expect(hints[8]).toBe(`${SIDEBAR_PANELS[8].label} (Alt+9)`)
     // 第 10 项起超出 Alt+1..9 固定映射，不显示「Alt+10」这类不会触发的误导提示
-    expect(hints[9]).toBe('个人数据')
-    expect(hints[10]).toBe('概览')
+    expect(hints[9]).toBe(SIDEBAR_PANELS[9].label)
+    expect(hints[10]).toBe(SIDEBAR_PANELS[10].label)
   })
 
   it('自定义顺序驱动渲染顺序与编号跟随（Alt+1 指向新顺序第一个）', async () => {
@@ -299,14 +300,16 @@ describe('ActivityBar - 侧边栏顺序与快捷键编号提示', () => {
     // mount 前取 store 会落到上一用例的旧 pinia，改动不进本用例组件
     const wrapper = createWrapper()
     const settingsStore = useSettingsStore()
-    const defaultIds = ['directory', 'ai', 'ai-chat', 'toolbox', 'assets', 'dashboard', 'stats', 'branchcompare', 'todo']
-    settingsStore.sidebarOrder = ['stats', 'directory', ...defaultIds.filter(id => id !== 'stats' && id !== 'directory')]
+    // 自定义顺序：前两位固定，其余按默认序补齐（自真相源派生，新增面板零修改跟随）
+    const head = ['stats', 'directory']
+    settingsStore.sidebarOrder = [...head, ...SIDEBAR_DEFAULT_ORDER.filter(id => !head.includes(id))]
     await nextTick()
     expect(panelIds(wrapper)[0]).toBe('stats')
     expect(panelIds(wrapper)[1]).toBe('directory')
     const hints = tooltipTexts(wrapper)
-    expect(hints[0]).toBe('仓库统计 (Alt+1)')
-    expect(hints[1]).toBe('工作目录 (Alt+2)')
+    const labelOf = (id) => SIDEBAR_PANELS.find(p => p.id === id).label
+    expect(hints[0]).toBe(`${labelOf('stats')} (Alt+1)`)
+    expect(hints[1]).toBe(`${labelOf('directory')} (Alt+2)`)
   })
 })
 

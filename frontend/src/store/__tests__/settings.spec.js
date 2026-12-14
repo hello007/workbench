@@ -432,7 +432,7 @@ describe('settings store - 侧边栏顺序 (normalizeSidebarOrder/sidebarShortcu
     })
 
     it('重复 id 保留首次出现', () => {
-      const result = normalizeSidebarOrder(['ai', 'directory', 'ai'])
+      const result = normalizeSidebarOrder(['ai', 'directory', 'ai']) // sidebar-panels-allow: 去重测试输入（重复 id 形态），非顺序名单断言
       expect(result.filter(id => id === 'ai')).toHaveLength(1)
       expect(result[0]).toBe('ai')
       expect(result).toHaveLength(DEFAULT_IDS.length)
@@ -507,7 +507,8 @@ describe('settings store - 侧边栏顺序 (normalizeSidebarOrder/sidebarShortcu
       const existing = { sidebarOrder: DEFAULT_IDS, themeMode: 'dark', otherField: 'keep' }
       GetSettings.mockResolvedValue(existing)
       const store = useSettingsStore()
-      store.sidebarOrder = ['stats', 'directory', ...DEFAULT_IDS.filter(id => id !== 'stats' && id !== 'directory')]
+      const head = ['stats', 'directory']
+      store.sidebarOrder = [...head, ...DEFAULT_IDS.filter(id => !head.includes(id))]
       await store.saveSidebarOrder()
       expect(SaveSettings).toHaveBeenCalledTimes(1)
       const saved = SaveSettings.mock.calls[0][0]

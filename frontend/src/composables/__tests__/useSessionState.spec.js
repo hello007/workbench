@@ -189,7 +189,7 @@ describe('useSessionState - applySessionState', () => {
 
   it('恢复新增一级面板 branchcompare / todo / personal-data（白名单漂移修复回归）', () => {
     const uiStore = useUiStore()
-    for (const panelId of ['branchcompare', 'todo', 'personal-data']) {
+    for (const panelId of ['branchcompare', 'todo', 'personal-data']) { // sidebar-panels-allow: 历史漂移面板恢复回归的语义子集，非全量名单断言
       uiStore.activePanel = 'directory'
       const touched = applySessionState({ activePanel: panelId })
       expect(touched, `面板 ${panelId} 应恢复`).toBe(true)

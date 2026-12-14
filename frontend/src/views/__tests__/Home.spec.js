@@ -12,7 +12,7 @@ import { ElMessage } from 'element-plus'
 import { createPinia, setActivePinia } from 'pinia'
 import Home from '../Home.vue'
 import { useUiStore, useDirectoryStore, useWorkspaceStore, useSettingsStore, DEFAULTS } from '../../store'
-import { SIDEBAR_PANELS } from '../../store/sidebarPanels'
+import { SIDEBAR_PANELS, SIDEBAR_DEFAULT_ORDER } from '../../store/sidebarPanels'
 
 // Mock Wails runtime：PersonalDataPanel 内嵌的 WebLinkCachePanel 经
 // utils/webLink.js import BrowserOpenURL，文件级 mock 须补该导出。
@@ -1589,16 +1589,16 @@ describe('Home.vue - handler 分支补充', () => {
     const ui = useUiStore()
     ui.activePanel = 'directory'
     wrapper.vm.handleGlobalKeydown(keyEvent({ key: '2', altKey: true }))
-    expect(ui.activePanel).toBe('ai') // 默认顺序第 2 个
+    expect(ui.activePanel).toBe(SIDEBAR_DEFAULT_ORDER[1]) // Alt+N → 默认序第 N 项（位置映射契约）
     wrapper.vm.handleGlobalKeydown(keyEvent({ key: '4', altKey: true }))
-    expect(ui.activePanel).toBe('toolbox') // 默认顺序第 4 个
+    expect(ui.activePanel).toBe(SIDEBAR_DEFAULT_ORDER[3])
   })
 
   it('顺序自定义后 Alt+1 指向新顺序第一个面板', () => {
     const ui = useUiStore()
     const settings = useSettingsStore()
-    const defaultIds = ['directory', 'ai', 'ai-chat', 'toolbox', 'assets', 'dashboard', 'stats', 'branchcompare', 'todo']
-    settings.sidebarOrder = ['stats', ...defaultIds.filter(id => id !== 'stats')]
+    // 自定义顺序自真相源派生（前两位固定，其余按默认序补齐），新增面板零修改跟随
+    settings.sidebarOrder = ['stats', ...SIDEBAR_DEFAULT_ORDER.filter(id => id !== 'stats')]
     ui.activePanel = 'directory'
     wrapper.vm.handleGlobalKeydown(keyEvent({ key: '1', altKey: true }))
     expect(ui.activePanel).toBe('stats')

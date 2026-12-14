@@ -11,6 +11,8 @@
 //   2. 硬编码名单：扫描目标目录下脚本文件，**同一行出现 ≥3 个已知面板 id 字符串字面量**
 //      即判定为「又写了一份名单」，报 file:line。阈值 3 使单 id 语义定位
 //      （activityPanel(page, 'directory')、筛选条件 ['stats', ...] 等）照常放行。
+//      豁免：语义合法的 3+ id 行（去重测试输入、语义子集循环）可加行内注释
+//      `sidebar-panels-allow`（须附原因说明）跳行放行——显式 opt-out，评审可见。
 //   3. 收敛点：目标目录下若存在 sidebar-shortcuts.spec.js，必须从
 //      `.../store/sidebarPanels` 导入 SIDEBAR_PANELS（改回自造常量即刻失败）。
 //
@@ -39,6 +41,8 @@ const SCRIPT_FILE_RE = /\.[cm]?[jt]sx?$/;
 const PANEL_ID_RE = /\{\s*id:\s*['"]([^'"]+)['"]/g;
 // 单行「已知 id 字面量」计数阈值：≥3 视为硬编码名单（1-2 个多为语义定位/筛选单值）
 const HARD_CODE_THRESHOLD = 3;
+// 行内豁免标记：含该注释的行跳过名单检测（须附原因，评审可见）
+const ALLOW_MARKER = 'sidebar-panels-allow';
 
 // ── 真相源解析：返回 id 数组（重复/空由 validateIds 判定）──
 
@@ -87,6 +91,7 @@ function runCheck(targetDir, ids) {
     const rel = path.relative(targetDir, file).split(path.sep).join('/');
     const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
     lines.forEach((line, index) => {
+      if (line.includes(ALLOW_MARKER)) return; // 显式豁免行跳过（selftest 锁两形态）
       if (countIdLiterals(line, ids) >= HARD_CODE_THRESHOLD) {
         violations.push(`${rel}:${index + 1}: 硬编码面板 id 名单 — ${line.trim()}`);
       }
@@ -153,6 +158,16 @@ function runSelftest() {
       desc: '阈值边界：一行 2 个已知 id 放行',
       files: { 'ok.js': "const custom = ['ai', 'todo']\n" },
       expect: 'pass',
+    },
+    {
+      desc: '豁免标记行放行（3 个 id + sidebar-panels-allow 注释）',
+      files: { 'ok.js': "for (const id of ['ai', 'ai-chat', 'todo']) { } // sidebar-panels-allow: 去重测试输入\n" },
+      expect: 'pass',
+    },
+    {
+      desc: '无标记同形行仍拦（豁免必须显式声明）',
+      files: { 'bad.js': "for (const id of ['ai', 'ai-chat', 'todo']) { }\n" },
+      expect: 'fail',
     },
     {
       desc: '导入 SIDEBAR_PANELS 派生放行',
@@ -278,8 +293,8 @@ const violations = runCheck(targetDir, ids);
 if (violations.length > 0) {
   console.error(`侧边栏面板顺序检查失败（${violations.length} 处）：\n`);
   for (const v of violations) console.error(`  - ${v}`);
-  console.error('\n顺序与数量断言请从 frontend/src/store/sidebarPanels.js 导入 SIDEBAR_PANELS 派生，禁在 E2E 内硬编码面板 id 名单');
-  console.error('规范见 docs/spec/e2e-testing.md §12.4');
+  console.error('\n顺序与数量断言请从 frontend/src/store/sidebarPanels.js 导入 SIDEBAR_PANELS 派生，禁在 E2E/组件单测内硬编码面板 id 名单');
+  console.error('语义合法的 3+ id 行可加行内 sidebar-panels-allow 注释豁免（附原因）；规范见 docs/spec/e2e-testing.md §12.4');
   process.exit(1);
 }
 console.log(`侧边栏面板顺序检查通过：${targetDir} 无硬编码面板名单（真相源 ${ids.length} 项）`);
