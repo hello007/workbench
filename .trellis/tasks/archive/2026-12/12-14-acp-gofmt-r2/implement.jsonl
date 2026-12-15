@@ -1,3 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "R2 决策锚点落点：§11 ACP 子会话投影与 W6 会话隔离调度语义所在章节，不做决策一行锚点须与既有行风格一致且不与现有契约冲突"}
-{"file": "docs/spec/test-stability.md", "reason": "service 定向测试执行约束：禁隐式依赖外部状态、固定端口/常驻进程坑，验证环节按此跑"}
-{"file": "docs/agent-resources/conventions/process-build-quality.md", "reason": "本仓无 lint/format 命令的现状守护决策，gofmt 存量格式化不引入新门禁"}

@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-11-24-dashboard-t2-ai-cost-metrics",
+  "slug": "dashboard-t2-ai-cost-metrics",
+  "title": "T2 将 AI 成本与成功率上浮主视野",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-11-24T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:55+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "复用 ai_task_history Stats/UsageCounts，把成本、成功率、功能 Top5 提到概览页。",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P0",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": "11-24-personal-dashboard",
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-11-24T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-11-26T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:55+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 11-24-dashboard-t2-ai-cost-metrics）"
+    }
+  ],
+  "rev": 1
+}

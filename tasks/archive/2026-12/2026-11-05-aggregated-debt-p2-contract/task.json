@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-11-05-aggregated-debt-p2-contract",
+  "slug": "aggregated-debt-p2-contract",
+  "title": "P2 契约与产品决策落地（3 条）",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-11-05T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:54+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "按推荐口径落地：②Stat 失败补 Warn 日志、不改契约，统一文案「收藏项已失效或不可访问，可右键移除收藏」（不做 reason 分流）④选目录自动退出聚合（方案 A，判定收口 onDirectorySelect）⑤Missing 占位不改 Favorite 模型，提示文案与 ② 合并为同一条",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P2",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": "11-05-aggregated-debt-cleanup",
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-11-05T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-11-06T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:54+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 11-05-aggregated-debt-p2-contract）"
+    }
+  ],
+  "rev": 1
+}

@@ -1,6 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "§11 是事件出口 emitChatTaskEvent、父子 sessionId 维度、requestId+eventSeq 二维判别、workState/stopReason、成本不变量与 Q3 DAG / Q4 gate 落地的真相源；worktree 设计须保证这些语义零改动"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "新增 E_CHAT_WORKTREE_CREATE_FAILED / E_CHAT_WORKTREE_REMOVE_FAILED / E_CHAT_WORKTREE_NOT_GIT_REPO 三码须三处同步、warning 分流与 slog 日志纪律；创建失败明确报错、回收失败仅告警须符合本节"}
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "判定 model struct / App 签名 / wailsjs 三处 / 设置段两单点是否触发；本设计判定全部不触发，实现阶段须复核"}
-{"file": "docs/spec/browser-channel.md", "reason": "新增带事件 service 须 applySink 补 SetEventSink；本设计仅复核 chatSvc.SetEventSink 在列，且不得引入新事件前缀或绕过 EventSink 直发"}
-{"file": "docs/spec/e2e-testing.md", "reason": "E2E 从 fixtures.js 引入 test/expect、mock 单一数据源、语义锚定位、禁 waitForTimeout / nth 下标；错误码断言按 ErrorCode 派生"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "后端 model/server ≥80% + service ≥76% + util ≥40% 与前端 ≥70% 门禁；测试矩阵须在门禁内落地"}

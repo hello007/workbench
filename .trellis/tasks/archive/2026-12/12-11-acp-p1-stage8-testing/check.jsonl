@@ -1,7 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "核对 §11 六类断言与成本/事件恢复/能力声明口径一致"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "核对门禁阈值未降级、实际覆盖率数值达标"}
-{"file": "docs/spec/e2e-testing.md", "reason": "核对 E2E 语义锚、mock 单一数据源、禁用模式与 test.exclude 同步"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "核对两个委派错误码三处一致性与 warning 分流"}
-{"file": "docs/agent-resources/conventions/project-boundaries.md", "reason": "核对阶段 8 未触碰生产代码，改动仅在测试层"}
-{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "阶段 8 验收依据与硬边界"}
-{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.10 六类测试断言逐条核对依据"}

@@ -483,6 +483,7 @@ type AppSettings struct {
 	SidebarOrder      []string `json:"sidebarOrder"`
 	ObsidianPath      string   `json:"obsidianPath"`      // Obsidian 可执行文件自定义路径，留空表示未配置
 	TessoaPath        string   `json:"tessoaPath"`        // tessoa 可执行文件自定义路径，留空表示未配置（打开资源管理器时优先探测 tessoa）
+	FfmpegPath        string   `json:"ffmpegPath"`        // ffmpeg 可执行文件自定义路径，留空表示未配置（工具箱音频提取优先使用，未配置回退 PATH 探测，对齐 TessoaPath 先例）
 	ThemeMode         string   `json:"themeMode"`         // 主题模式：system(跟随系统)/light/dark，空值按 system 处理
 	DiffToolName      string   `json:"diffToolName"`      // 外部 diff 工具预设名：beyondcompare/winmerge/vscode/custom
 	DiffToolPath      string   `json:"diffToolPath"`      // 外部 diff 工具可执行文件路径，留空表示未配置

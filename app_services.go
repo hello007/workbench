@@ -69,6 +69,11 @@ type AppServices struct {
 	// Office），测试注入 fake 验证编排透传；进度/终态事件走 sinkHolder（pptx-split:*
 	// 前缀，web_serve.go applySink 须同步切换），可取消（注册表键 = 源文件规范化路径）。
 	pptxSplitSvc *service.PptxSplitService
+	// 音频提取服务（工具箱「音频提取」：ffmpeg 外部进程提取视频音轨，无持久化数据）。
+	// 进度/终态事件走 sinkHolder（audio-extract:* 前缀，web_serve.go applySink 须
+	// 同步切换），可取消（注册表键 = 源文件规范化路径）；ffmpeg 定位 = 设置页
+	// ffmpegPath 配置优先 → PATH 回退（App 方法读取设置传入，对齐 tessoa 先例）。
+	audioExtractSvc *service.AudioExtractService
 	// 素材管理服务（侧边栏「素材管理」：本地 DAM 素材库 + PPT 单页索引，
 	// data/assets/）。注册表 libraries.json 走 util.SaveJSON 原子写；各库 SQLite
 	// 索引（modernc.org/sqlite 纯 Go 零 CGO）懒打开缓存；目录扫描进度/终态事件走
@@ -248,6 +253,9 @@ func NewAppServices(ctx context.Context, dataDir string, isDev bool) *AppService
 
 	// PPT 按页拆分服务（工具箱「PPT 拆分」，无持久化数据；ctx 构造注入 Wails 桌面事件出口）
 	s.pptxSplitSvc = service.NewPptxSplitService(ctx)
+
+	// 音频提取服务（工具箱「音频提取」，无持久化数据；ctx 构造注入 Wails 桌面事件出口）
+	s.audioExtractSvc = service.NewAudioExtractService(ctx)
 
 	// 素材管理服务（侧边栏「素材管理」，data/assets/；ctx 构造注入 Wails 桌面事件出口）
 	s.assetsSvc = service.NewAssetLibraryService(ctx, filepath.Join(dataDir, "assets"))

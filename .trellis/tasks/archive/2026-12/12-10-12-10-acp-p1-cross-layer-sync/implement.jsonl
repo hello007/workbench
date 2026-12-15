@@ -1,8 +1,0 @@
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "model struct / App 签名变更时同步 wailsjs 三处；基础类型约束与具名 string 禁用"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "错误码常量表三处同步纪律；E_CHAT_DELEGATE_* 归入 warning 的依据"}
-{"file": "docs/spec/ai-chat-service.md", "reason": "§11 子会话能力声明与 P0/P1 阶段叙述；subagents 由 false 置 true 的契约依据"}
-{"file": "docs/spec/browser-channel.md", "reason": "applySink 仅复核、WSHub seq 不改、新方法保持开放不入 RPCHiddenMethods"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "前端 70% 硬失败与后端分层门禁不降级"}
-{"file": "docs/agent-resources/conventions/coding-api-contracts.md", "reason": "Wails 绑定与数据模型跨层同步纪律"}
-{"file": ".trellis/tasks/archive/2026-12/12-09-acp-p1-requestid/prd.md", "reason": "第 5 节阶段 7 实现边界与第 7 节硬边界"}
-{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "§9.9 跨层契约同步清单：触发条件与同步动作"}

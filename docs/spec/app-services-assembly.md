@@ -16,7 +16,7 @@
 
 原 `App` struct 在 `app.go` 持 16 个 service/cache 字段，`startup()` 手动 `new`，构造签名五类混杂（无参 / configPath / dataDir 子路径 / ctx / 跨依赖）。新增 service 须手改 startup 且易漏跨依赖。
 
-调研（[research/di-approach.md](../../.trellis/tasks/archive/2026-09/09-12-wire-service/research/di-approach.md)）结论：本项目依赖图极扁平（16 个 service/cache、仅 1 条跨依赖边 `SkillDiscovery → Directory`），生命周期重（`os.Exit` / goroutine / `CloseAll`），Wire 图求解价值闲置且引入双生成器复杂度，fx 运行时反射对桌面二进制风险高。采用方案 A 手写聚合。
+调研（[research/di-approach.md](../../tasks/archive/2026-12/2026-09-12-wire-service/research/di-approach.md)）结论：本项目依赖图极扁平（16 个 service/cache、仅 1 条跨依赖边 `SkillDiscovery → Directory`），生命周期重（`os.Exit` / goroutine / `CloseAll`），Wire 图求解价值闲置且引入双生成器复杂度，fx 运行时反射对桌面二进制风险高。采用方案 A 手写聚合。
 
 ## 3. 契约
 
@@ -101,4 +101,4 @@ fx 在桌面单进程场景无明确升级触发条件（运行时反射对分�
 
 - [cross-layer-contracts.md](cross-layer-contracts.md) — Wails 绑定契约，本范式保证方法签名零变更从而绑定零 diff
 - [test-coverage-gate.md](test-coverage-gate.md) — service ≥76% 基线，重构不可降
-- [research/di-approach.md](../../.trellis/tasks/archive/2026-09/09-12-wire-service/research/di-approach.md) — Wire vs 手写聚合 vs fx 选型调研
+- [research/di-approach.md](../../tasks/archive/2026-12/2026-09-12-wire-service/research/di-approach.md) — Wire vs 手写聚合 vs fx 选型调研

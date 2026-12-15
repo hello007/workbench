@@ -1,5 +1,0 @@
-{"file": ".trellis/tasks/12-13-acp-p2/acceptance.md", "reason": "核查修复与登记缺陷一一对应、复验清单标注完整"}
-{"file": "docs/spec/ai-chat-service.md", "reason": "核查修复不破坏 §11 既有契约表述，W1/W4 spec 回写准确"}
-{"file": "docs/spec/test-stability.md", "reason": "核查新增单测零 sleep/固定端口/mtime 时序"}
-{"file": "docs/spec/confirm-dialog.md", "reason": "核查 W3 弹窗配置符合 EP 2.14 形态与守护约定"}
-{"file": "docs/spec/e2e-testing.md", "reason": "核查前端单测断言纪律（非空跑、语义锚）"}

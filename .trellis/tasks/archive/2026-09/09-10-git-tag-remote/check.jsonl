@@ -1,2 +1,0 @@
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "验证 wailsjs App.js/App.d.ts/models.ts 三处绑定与后端方法签名/struct 字段一致"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "验证后端 model/service 覆盖率达标 + 前端 ≥70% 硬失败"}

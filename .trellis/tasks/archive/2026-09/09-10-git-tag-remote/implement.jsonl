@@ -1,2 +1,0 @@
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "新增 9 个 app_git.go 桥接方法 + GitTag/GitRemote model struct,须同步 wailsjs App.js/App.d.ts/models.ts 三处绑定"}
-{"file": "docs/spec/test-coverage-gate.md", "reason": "model/service 覆盖率基线 + 前端 ≥70% 硬失败门禁,实现需对齐"}

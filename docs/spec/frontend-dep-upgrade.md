@@ -32,7 +32,7 @@
 ### 3.1 升级前
 
 1. 查目标版本 changelog / breaking changes：element-plus 看 [CHANGELOG.en-US.md](https://github.com/element-plus/element-plus/blob/dev/CHANGELOG.en-US.md)（minor 版本重点看 message-box / dialog / form 等交互组件行为变更）；其他依赖看 GitHub Releases。
-2. 确认目标版本与本仓消费面兼容：grep 组件库变更涉及组件在本仓的使用点（EP 全仓 24 组件 48 处 confirm 消费点核对表见 `.trellis/tasks/archive/2026-10/10-20-ep-2-14-5-e2e/research/ep-confirm-consumers.md`）。
+2. 确认目标版本与本仓消费面兼容：grep 组件库变更涉及组件在本仓的使用点（EP 全仓 24 组件 48 处 confirm 消费点核对表见 `tasks/archive/2026-12/2026-10-20-ep-2-14-5-e2e/research/ep-confirm-consumers.md`）。
 
 ### 3.2 升级操作（按档）
 

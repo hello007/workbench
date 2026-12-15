@@ -1,8 +1,0 @@
-{"file": ".trellis/tasks/12-13-acp-p2/acceptance.md", "reason": "四项缺陷根因、修复指引与复验清单真相源（W1-W4 工作包依据）"}
-{"file": "docs/spec/ai-chat-service.md", "reason": "§11 P2 四项落地契约（修复不得破坏的语义基线）与残余风险①口径回写位置（W1）、删除级联语义补写位置（W4）"}
-{"file": "docs/spec/confirm-dialog.md", "reason": "EP 2.14 ElMessageBox 三形态与弹窗驻留形态（W3 审批弹窗配置修复参照）"}
-{"file": "docs/spec/e2e-testing.md", "reason": "前端单测纪律（W2 复现单测、W3 组件单测断言写法）"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "slog 日志纪律与错误处理（W4 级联 kill 的 Warn 口径、W2/W3 前端 handleError 分流）"}
-{"file": "docs/spec/test-stability.md", "reason": "测试稳定性纪律：零 sleep/固定端口/mtime 时序（新增单测遵守）"}
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "wailsjs 三处同步与契约零改动判定（修复不触发跨层同步的核对基准）"}
-{"file": "docs/spec/git-blame.md", "reason": "git 调用路径解析既有口径（W1 commondir/`.git` 文件重定向解析参照 service 既有解析范式）"}

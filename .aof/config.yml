@@ -1,0 +1,29 @@
+# aof 运行时配置（安装器生成，可手工修改）
+# 重装时仅刷新 platform / capabilities / capability_grading 三个受管键，其余行与注释保留
+
+tasks_root: tasks   # 任务实例根目录（默认 tasks）
+hooks:   # 会话与回合注入开关
+  session_start: true   # SessionStart 是否注入任务摘要（true/false）
+  prompt_inject: true   # UserPromptSubmit 是否每回合注入状态摘要（true/false）
+  no_task_hint: true   # 无活跃任务时是否提示创建任务（true/false）
+verification:   # 验收校验策略
+  same_session: warn   # 同会话人工验收：warn 告警放行 / block 阻断 / off 不校验
+  children_gate: block   # 父任务验收子任务门禁：block 拒绝 / warn 告警放行
+history_limit: 50   # 状态历史保留条数（非负整数，默认 50）
+knowledge:   # 知识沉淀配置
+  root: docs/agent-resources   # 沉淀根目录（相对仓库根，默认 docs/agent-resources）
+  sync_command: ""   # 约定沉淀后的派生同步命令（空字符串表示不执行）
+metrics:   # 任务度量配置
+  enabled: true   # 是否采集任务度量（true/false）
+harness_init:   # absf-harness-init 工程规范集成配置
+  source: http://gitlab+deploy-token-3:Pqi1uB4WSAsyxwNXAFDG@192.168.71.100:30088/ab-platform/ai/ab-coding-plugins.git   # 源仓库地址（git URL 或本地路径，空 = 不集成；凭证由环境自理，aof 不存储）
+platform: claude_code   # 安装平台标识（安装器维护，勿手改）
+capabilities:   # 平台能力等级（安装器维护，勿手改）
+  context_injection: hook   # 上下文注入方式：hook / skill-status
+  verification: subagent   # 验收执行方式：subagent / manual
+  command_surface: slash   # 命令面：slash / slash-interactive / description
+capability_grading:   # 四接缝能力分级（安装器维护，勿手改）
+  skills_assembly: full   # 技能装配：full / degraded / manual
+  command_surface: full   # 命令面：full / degraded / manual
+  hook_events: full   # hook 事件：full / degraded / manual
+  sub_agents: full   # 子 agent：full / degraded / manual

@@ -32,17 +32,25 @@ targets: [convention]
    |------|------|
    | `title` | 约定的完整标题，与正文一级标题一致 |
    | `scope` | 适用范围标签（如 `docs`、`vue`、`build`） |
-   | `targets` | 规则作用的目标对象标签（如 `vue`、`store`、`transport`、`go`、`convention`）；同步时据此推导规则生效的文件 glob，**填错会导致规则挂到错误的文件上** |
+   | `targets` | 规则作用的目标对象标签（如 `vue`、`store`、`transport`、`go`、`convention`）；同步时据此经三层递进（targets 映射 → 语义推断 → 项目结构收窄）推导规则生效的文件 glob，**填错会导致规则挂到错误的文件上** |
+
+   frontmatter 缺失或字段不全时，`absf-convention-sync` 会检测到并提示修补，且修补源文件前须向用户确认，不静默修改。
 
 2. **正文**：一级标题与 `title` 一致；开头用引用块说明适用场景；规则以祈使句书写，能判定「这样写违规」。参考同目录其他约定文件的写法。
 
-3. 文件名用 **kebab-case + 域前缀**（`coding-*` / `process-*` / `project-*` / `testing-*`），见名知义。
+3. 文件名用 **kebab-case + 域前缀**（`coding-*` / `docs-*` / `process-*` / `project-*` / `testing-*`），见名知义。
 
 ## 变更后必须同步
 
-约定文件的**新增、修改、删除**都必须同步派生物（本仓未安装约定同步 skill，由 AI 会话内直接执行编译）：
+约定文件的**新增、修改、删除**都必须执行同步，调用**项目级技能** `absf-convention-sync`（名称裸写，不加插件前缀；它不是插件技能）：
 
-- `.claude/rules/<同名>.md`——带 `paths` frontmatter 的规则指针；删除约定文件时对应指针一并清理
-- `.opencodereview/rule.json`——按文件 glob 分组的评审规则
+```
+/absf-convention-sync
+```
 
-同步操作：读取每个 convention 文件的 frontmatter `targets`，结合本仓实际目录（`frontend/src/store/`、`frontend/src/transport/` 等）推导 glob，全量重写两类派生物（内容未变的也要重写一遍，保持口径一致）。
+同步会统一派生：
+
+- `.claude/rules/<同名>.md`——带 `paths` frontmatter 的规则指针；删除约定文件时对应指针也会被清理
+- `.opencodereview/rule.json`——按文件 glob 分组的 OCR 评审规则
+
+**强制保障**：Stop hook（`docs/agent-resources/tools/scripts/harness/hooks/check-convention-sync.js`）在每次回合结束前比较约定源文件与两个派生物的修改时间，发现源文件更新而派生物未刷新时会阻止结束，直到同步完成。因此修改约定后应主动执行同步，不要依赖拦截兜底。

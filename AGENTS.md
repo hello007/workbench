@@ -1,29 +1,6 @@
-# Trellis Instructions
-
-These instructions are for AI assistants working in this project.
-
-This project is managed by Trellis. The working knowledge you need lives under `.trellis/`:
-
-- `.trellis/workflow.md` — development phases, when to create tasks, skill routing
-- `.trellis/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
-- `.trellis/workspace/` — per-developer journals and session traces
-- `.trellis/tasks/` — active and archived tasks (PRDs, research, jsonl context)
-
-If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
-
-If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
-- `.agents/skills/` — reusable Trellis skills
-- `.codex/agents/` — optional custom subagents
-
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
-
-> **本仓覆盖层纠偏**（2026-10-29 追加，位于管理块外，`trellis update` 不会覆盖）：块内 `.trellis/spec/` 描述已失效——该目录已于 2026-09-07 废弃移除，规范沉淀实际位于 `docs/spec/`（索引见 docs/spec/README.md）与本文「关键规则」清单，勿按块内旧路径查找或写入规范。
-
----
-
 # 项目约定（AI 编程 Harness 导览）
 
-> 仓根 `CLAUDE.md` 仅含 `@AGENTS.md` 一行（Claude Code 经 import 加载本文）；本文是全部 agent（Claude Code / Codex / 其他）的唯一约定入口：任务分流走 Trellis，深度契约走 `docs/spec/` 与本文「关键规则」，本文承载**通用工程导览与关键规则清单**（概览、命令、架构速查、规范入口）。
+> 仓根 `CLAUDE.md` 仅含 `@AGENTS.md` 一行（Claude Code 经 import 加载本文）；本文是全部 agent（Claude Code / Codex / 其他）的唯一约定入口：任务分流走 aof，深度契约走 `docs/spec/` 与本文「关键规则」，本文承载**通用工程导览与关键规则清单**（概览、命令、架构速查、规范入口）。
 > **文档语言约定**：所有文档一律使用中文描述，且每次功能完成后都需要确认是否需要更新 README.md。
 > 文中路径一律用反引号标注，表示**按需读取**——需要时再打开，不要一次性全读。
 
@@ -118,9 +95,9 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 
 ## 4. 关键规则与规范沉淀
 
-执行 trellis 工作流的 spec 沉淀（`trellis-update-spec`，workflow Phase 3.3）时，按以下两级分流写入：
+执行 spec 沉淀（任务收口知识沉淀走 `/aof-distill`）时，按以下两级分流写入：
 
-1. **详细契约 / 主题文档**（跨层契约、签名同步规则等需完整上下文的内容）写入 `docs/spec/<topic>.md`，**禁止写入 `.trellis/spec/`**。该目录已废弃移除；本规则覆盖 `trellis-update-spec` skill 内的默认路径指令——即使 skill 文本仍指向旧路径，以本节为准。
+1. **详细契约 / 主题文档**（跨层契约、签名同步规则等需完整上下文的内容）写入 `docs/spec/<topic>.md`，**禁止写入历史废弃路径 `.trellis/spec/`**（该目录已于 2026-09-07 废弃移除，勿再创建）。
 2. **钩子级关键规则**（每次会话必知），追加到下方「关键规则」清单：行内 = 规则名 + 单点/禁令钩子 + 新增行指引，附指向 `docs/spec/` 详细文档的链接。**两档上限**（整行字符数，含文档列链接开销）：普通行 ≤250；钩子密集行（钩子 ≥7 个）与分期/合并行 ≤350。**下沉判据**：「下次写代码要照着做的」（禁令、单点函数名、错误码、同步点位）留行内；「为什么/怎么踩的」（机理、日期、事故经过、签名演变史）下沉 `docs/spec/`。**新行超上限须当场把超出细节下沉 `docs/spec/` 再回写钩子，禁先落行后治理**；分档细则与现存行归属见 [docs/spec/README.md](docs/spec/README.md)「两级分流规则」。
 
 ### 关键规则
@@ -130,7 +107,6 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 |go-git 依赖已出清（v6 仅 beta 不升级），**禁重新引入**；HEAD 元数据（SHA/分支名/detached/unborn）走 `util.ResolveHead`（unborn 不报错由调用方分流）；remote 判定走 `repoHasRemote` 手写解析；refs 枚举走 `git for-each-ref`|[go-git-deprecation.md](docs/spec/go-git-deprecation.md)|
 |修改 `app.go` App 方法签名或 `model/` 导出 struct 字段时，须手动同步 `frontend/wailsjs/` 绑定（App.js / App.d.ts / models.ts 三处）|[cross-layer-contracts.md](docs/spec/cross-layer-contracts.md)|
 |`model/` 下 `type X string` 具名 string 类型作 Wails 绑定参数/返回值时，wails generate 不生成 models.ts 别名，须手动补 `export type X = string`，否则 `npm run build` 报 MISSING_EXPORT（vitest 不报易漏）|[cross-layer-contracts.md](docs/spec/cross-layer-contracts.md)|
-|定制 `.trellis/workflow.md` 只改正文描述；增删 `[required · once]` 标记或步骤须同步对应 `[workflow-state:*]` 标签块，否则 trellis 回归测试失败|[workflow.md Customizing 章节](.trellis/workflow.md)|
 |测试覆盖率分层门禁：后端 model/server ≥80% + service ≥76% 基线 + util ≥40%（排除 pty_windows.go）+ 主包不设门禁；前端 ≥70% 硬失败（exclude wailsjs）；改阈值须同步本文档 + docs/测试策略.md|[test-coverage-gate.md](docs/spec/test-coverage-gate.md)|
 |新增 service 须在 `app_services.go` 加 `AppServices` 字段 + `NewAppServices` 构造行（2 处）；`AppServices` 必须在 package main；构造纯 new，生命周期副作用留 startup/shutdown|[app-services-assembly.md](docs/spec/app-services-assembly.md)|
 |后端日志用 `log/slog`（禁 `println`）；service 调 `Logger()`，App 层调 `slog.X`；前端分流错误用 `model.AppError` 经 ErrorFormatter → `handleError` 按 code 分流；新增错误码三处同步（app_error.go + error.js ErrorCode/WARNING_CODES）；**wails 升级回归 ErrorFormatter reject 链路**|[logging-and-errors.md](docs/spec/logging-and-errors.md)|
@@ -250,7 +226,7 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 **体系分工**（本仓三层规范，冲突时优先级从高到低）：
 1. 本文「关键规则」+ `docs/spec/` — 本项目踩坑沉淀的深度契约（最优先）
 2. `docs/agent-resources/conventions/` — 跨技术栈通用工程规范
-3. `.trellis/workflow.md` — 任务分流与流程
+3. `.aof/` + 各 `/aof-*` 技能 — 任务分流与流程（任务操作走 `python .aof/scripts/task.py`，不得手工编辑 `task.json`）
 
 ## 7. 硬性约束
 
@@ -266,7 +242,7 @@ model/（契约真相源）、util/（工具）、server/（浏览器通道）
 
 ### 工作流程（任务分流）
 
-**任务分流由 Trellis 承担**：每回合 workflow-state 注入判定（问答直答 / 建任务走 `trellis-brainstorm` / 内联小修须用户明示）。场景级分步剧本（开发、修 Bug、写文档、Code Review）按需读 `docs/agent-resources/workflows/`（索引：`index-workflows.md`）。
+**任务分流由 aof 承担**：每回合 UserPromptSubmit hook 注入判定（问答直答 / 单文件非行为性修改直接做 / 2～5 文件建轻任务 / 其余描述需求即进 `/aof-brainstorm` 建任务）。场景级分步剧本（开发、修 Bug、写文档、Code Review）按需读 `docs/agent-resources/workflows/`（索引：`index-workflows.md`）。
 
 ### 代码搜索与检索
 - 代码结构、调用链、影响面优先使用 CodeGraph（`codegraph_*` 工具）；

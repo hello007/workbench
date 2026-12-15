@@ -1,6 +1,6 @@
 # 素材缩略图 COM 队列契约（assets-thumbs）
 
-> 来源：任务 10-14-ppt-com PR1（2026-10-14，PowerPoint COM 缩略图链路基座：串行队列 + STA worker + 平台分叉）。探针实测依据：`.trellis/tasks/10-14-ppt-com/research/com-thumbnail-export.md` 文末「探针定案」节 + `scripts/ppt-com-probe/`（一次性工具已归档结论）。
+> 来源：任务 10-14-ppt-com PR1（2026-10-14，PowerPoint COM 缩略图链路基座：串行队列 + STA worker + 平台分叉）。探针实测依据：`tasks/archive/2026-12/2026-10-14-ppt-com/research/com-thumbnail-export.md` 文末「探针定案」节 + `scripts/ppt-com-probe/`（一次性工具已归档结论）。
 
 ## 1. Scope / Trigger
 

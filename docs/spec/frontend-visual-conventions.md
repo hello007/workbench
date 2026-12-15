@@ -472,8 +472,8 @@ width="960px"                      <!-- 1024×768 小屏溢出，2560 屏偏小�
 
 ## 沉淀来源
 
-2026-09-17 WorkBench 前端视觉现代化重做（任务 `.trellis/tasks/archive/2026-09/09-16-workbench` 系列三任务）：ActivityBar/DashboardView/SettingsPanel/CommandPalette 视觉模式已确立并稳定，新增页面无统一参照易风格漂移，故将「怎么用变量搭风格」沉淀为指南层规范，与 design-tokens.md 契约层形成双子。
+2026-09-17 WorkBench 前端视觉现代化重做（任务 `tasks/archive/2026-12/2026-09-16-workbench` 系列三任务）：ActivityBar/DashboardView/SettingsPanel/CommandPalette 视觉模式已确立并稳定，新增页面无统一参照易风格漂移，故将「怎么用变量搭风格」沉淀为指南层规范，与 design-tokens.md 契约层形成双子。
 
-2026-09-23 AI 对话面板布局修复与输入区优化（任务 `.trellis/tasks/09-23-ai`）：新增「Home 一级面板根元素 flex 约束链」（根元素零样式导致半屏塌陷 + 终端被压缩双重症状）与「库运行时行为陷阱」（EP 非 autosize textarea 内联 min-height 下限失守、hljs 按需注册漏 plaintext 回退名）两节。
+2026-09-23 AI 对话面板布局修复与输入区优化（任务 `tasks/archive/2026-12/2026-09-23-ai`）：新增「Home 一级面板根元素 flex 约束链」（根元素零样式导致半屏塌陷 + 终端被压缩双重症状）与「库运行时行为陷阱」（EP 非 autosize textarea 内联 min-height 下限失守、hljs 按需注册漏 plaintext 回退名）两节。
 
-2026-11-04 深色模式代码预览配色修复（任务 `.trellis/tasks/11-04-dark-code-preview-syntax-color`）：新增「CodeMirror 语法高亮样式必须按主题切换」——内置 `defaultHighlightStyle` 为浅色色板，暗底 `#1e293b` 上属性名/变量名不可辨认；同时补齐 Compartment 重配与对比度单测约定。
+2026-11-04 深色模式代码预览配色修复（任务 `tasks/archive/2026-12/2026-11-04-dark-code-preview-syntax-color`）：新增「CodeMirror 语法高亮样式必须按主题切换」——内置 `defaultHighlightStyle` 为浅色色板，暗底 `#1e293b` 上属性名/变量名不可辨认；同时补齐 Compartment 重配与对比度单测约定。

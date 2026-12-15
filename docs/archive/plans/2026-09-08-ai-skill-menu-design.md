@@ -160,4 +160,4 @@ skills 真身盘点后，4.2/4.4 两节假设作废，按以下修订实施：
 | 4.2 会议号依赖 skill 自带 MCP | MCP server 由执行器 `--mcp-config` 内联 JSON 注入 + `--settings` 注入 env token | tencent-meeting-mcp 的 MCP server 从未挂载进 claude 配置（skill 仅为使用规范文档）；注入集中在 WorkBench 配置，u54 项目零改动 |
 | 4.3 参数 file/fixed | 扩展为 none/file/text/form 四型（form 支持字段化表单模板渲染） | 会议预约需多字段表单；会议取消需单值输入 |
 
-配置模型落地为 `data/ai_functions.json`（字段含 id/命令/cwd/addDirs/env/mcp/permissionMode/timeout/completion/params/followUps），界面完整增删改。详细决策记录见 `.trellis/tasks/09-08-ai-skill-menu/prd.md`。
+配置模型落地为 `data/ai_functions.json`（字段含 id/命令/cwd/addDirs/env/mcp/permissionMode/timeout/completion/params/followUps），界面完整增删改。详细决策记录见 `tasks/archive/2026-12/2026-09-08-ai-skill-menu/prd.md`。

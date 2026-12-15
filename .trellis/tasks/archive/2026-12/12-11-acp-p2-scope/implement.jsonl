@@ -1,8 +1,0 @@
-{"file": "docs/spec/ai-chat-service.md", "reason": "P2 首批三项能力的核心契约来源：§11 父子投影/workState/stopReason/事件出口/成本不变量、Extensibility 的 initialize 握手升级承诺、result 行无轮次标识的残余风险；实现阶段必须逐条守界"}
-{"file": "docs/spec/cross-layer-contracts.md", "reason": "model/App 签名变更与 wailsjs 三处同步规则、具名 string 禁区；P2 握手结果或 DAG/gate 契约新增字段/方法时按此判定同步面"}
-{"file": "docs/spec/logging-and-errors.md", "reason": "错误码三处同步与日志纪律；P2 若新增 handshake/DAG/gate 专属错误码须按此收口"}
-{"file": "docs/spec/browser-channel.md", "reason": "浏览器通道事件出口与 RPCHiddenMethods 判定；P2 能力发现面向双端，事件仍走既有 sink，applySink 仅复核"}
-{"file": "docs/spec/e2e-testing.md", "reason": "fixtures.js 语义锚、wails-mock-defaults.js 单一数据源、禁 waitForTimeout/nth(n)、新增 spec 目录须同步 vitest test.exclude 的 E2E 纪律"}
-{"file": "docs/spec/dashboard-metrics.md", "reason": "M4 AI 成本统计口径；P2 任何编排语义不得把子成本二次累加进父/M4，需与 §11 成本不变量联合核对"}
-{"file": ".trellis/tasks/archive/2026-12/12-08-acp-p1-requestid/prd.md", "reason": "P1 八项决策与 P2 四项 Out of Scope 的权威来源；P2 首批范围与排序、失败传播推导默认均出自本文件"}
-{"file": ".trellis/tasks/12-11-acp-p2-scope/research/acp-initialize-feasibility.md", "reason": "Q2 实现阶段修正依据：现有代码无 ACP agent 协议客户端，真正握手延后，改为能力字段契约收口"}

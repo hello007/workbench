@@ -152,7 +152,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 父任务约定原文 | `.trellis/tasks/11-24-personal-dashboard/prd.md:44`：「隐私数据面须加入 `main.go` `RPCHiddenMethods` 并在 `isBrowserChannel()` 隐藏入口」 |
+| 父任务约定原文 | `tasks/2026-11-24-personal-dashboard/prd.md:44`：「隐私数据面须加入 `main.go` `RPCHiddenMethods` 并在 `isBrowserChannel()` 隐藏入口」 |
 | 本任务选择 | 用户在充分知悉「网址列表含浏览痕迹、`server/rpc.go` 反射默认开放、调研建议默认隐藏」后，明确选择全量开放：十个网址 App 方法不进 `RPCHiddenMethods`，前端 `isBrowserChannel()` 不隐藏面板、速开弹窗与数据面；2026-12-01 新增的三个目录方法沿用该裁决，合计十三个方法仍全部开放 |
 | 差异性质 | 浏览器访问通道可见个人浏览痕迹；与父任务工程约束存在显式差异 |
 | 处置 | **本任务不擅自改写父任务约束**，差异在任务目录 `delivery.md` 显式登记，供父任务合并时复核；如需收紧通道，须由父任务另行裁决 |

@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-11-04-terminal-conpty-job-object",
+  "slug": "terminal-conpty-job-object",
+  "title": "终端关闭回收 ConPTY 子进程",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-11-04T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:54+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "ConPTY Close 仅断句柄不杀子进程，关闭 tab 后交互式 shell 可能驻留。接入 Windows Job Object（KILL_ON_JOB_CLOSE）实现整树回收，Unix 分支行为对齐，补泄漏测试。",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P1",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": null,
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-11-04T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-11-04T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:54+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 11-04-terminal-conpty-job-object）"
+    }
+  ],
+  "rev": 1
+}

@@ -9,24 +9,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python .claude/hooks/session-start.py",
-            "timeout": 30
+            "command": "python .claude/hooks/inject-memory.py",
+            "timeout": 15
           },
           {
             "type": "command",
-            "command": "python .claude/hooks/inject-memory.py",
-            "timeout": 15
+            "command": "python docs/agent-resources/tools/scripts/harness/hooks/inject-temp-memory-alerts.py",
+            "timeout": 30
           }
         ]
       },
       {
         "matcher": "clear",
         "hooks": [
-          {
-            "type": "command",
-            "command": "python .claude/hooks/session-start.py",
-            "timeout": 30
-          },
           {
             "type": "command",
             "command": "python .claude/hooks/inject-memory.py",
@@ -37,11 +32,6 @@
       {
         "matcher": "compact",
         "hooks": [
-          {
-            "type": "command",
-            "command": "python .claude/hooks/session-start.py",
-            "timeout": 30
-          },
           {
             "type": "command",
             "command": "python .claude/hooks/inject-memory.py",
@@ -58,26 +48,29 @@
             "statusMessage": "Syncing CodeGraph index..."
           }
         ]
-      }
-    ],
-    "PreToolUse": [
+      },
       {
-        "matcher": "Task",
         "hooks": [
           {
             "type": "command",
-            "command": "python .claude/hooks/inject-subagent-context.py",
-            "timeout": 30
+            "command": "python .aof/scripts/task.py hook session-start"
           }
         ]
       },
       {
-        "matcher": "Agent",
+        "matcher": "startup|clear|compact|fork",
         "hooks": [
           {
             "type": "command",
-            "command": "python .claude/hooks/inject-subagent-context.py",
-            "timeout": 30
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/load-workflow.js",
+            "timeout": 10,
+            "input": "stdin"
+          },
+          {
+            "type": "command",
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/load-adr-index.js",
+            "timeout": 10,
+            "input": "stdin"
           }
         ]
       }
@@ -87,12 +80,44 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python .claude/hooks/inject-workflow-state.py",
-            "timeout": 15
+            "command": "python .aof/scripts/task.py hook prompt"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/check-convention-sync.js",
+            "timeout": 10
           }
         ]
       }
     ]
   },
-  "enabledPlugins": {}
+  "extraKnownMarketplaces": {
+    "ab-coding-plugins": {
+      "source": {
+        "source": "git",
+        "url": "http://gitlab+deploy-token-3:Pqi1uB4WSAsyxwNXAFDG@192.168.71.100:30088/ab-platform/ai/ab-coding-plugins.git"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "absf-helper@ab-coding-plugins": true,
+    "absf-base@ab-coding-plugins": true,
+    "absf-docs-manager@ab-coding-plugins": true
+  },
+  "permissions": {
+    "allow": [
+      "mcp__codegraph__*"
+    ],
+    "defaultMode": "auto"
+  },
+  "enabledMcpjsonServers": [
+    "codegraph"
+  ]
 }

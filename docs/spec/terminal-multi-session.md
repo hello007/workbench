@@ -1,7 +1,7 @@
 # 终端多会话契约（多 tab / 全屏 / 外观设置）
 
 > 适用范围：底部终端面板的多 tab 会话、整窗全屏、终端外观设置三条链路的前后端契约。
-> 来源：任务 `.trellis/tasks/09-22-terminal-multi-session-and-ui`（PR1-PR5，2026-09-22）。
+> 来源：任务 `tasks/archive/2026-12/2026-09-22-terminal-multi-session-and-ui`（PR1-PR5，2026-09-22）。
 > 关联：[cross-layer-contracts.md](cross-layer-contracts.md)（wailsjs 同步、EventsOn 闭包注销）、[design-tokens.md](design-tokens.md)（`--terminal-bg` 契约）。
 
 ## 1. xterm.js 多实例契约

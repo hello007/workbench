@@ -44,7 +44,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 - **进程生命周期**：spawn 时非阻塞占进程槽位（上限 `chatMaxConcurrent=4`，满报 `E_CHAT_PROCESS_LIMIT` 不排队）；watchdog 扫描——执行轮超 `chatTurnTimeout`（10 分钟）发 interrupt、再超一倍强杀；空闲（无执行轮且队列空）超 `chatIdleTimeout`（10 分钟）强杀回收；权限模式/模型变更且空闲时优雅重启（stdin 关闭→等待退出→超时强杀），忙时沿用旧参数。重启/回收后再次发消息自动 respawn 并 `--resume` 续上下文（session id 持久化在会话元数据）。
 - **终态判定**：result 的 `subtype` 与 `is_error` 必须组合判断（存在 `subtype=success` 且 `is_error=true` 的失败形态）；`system/init` 每轮重复出现（勿按一次性事件建模），session_id 从 init/result 事件刷新（rt 层 + 轮次层双写）。
 - 消息入档时序：user 消息在 stdin 写入成功后落盘（排队取消/启动失败不留痕）；assistant 回复（含取消轮的部分回复）在 **done 事件之前**落盘——前端收到 done 重读会话即得完整消息。失败轮无回复不留空消息。
-- 版本门槛：CLI ≥ 2.1.205（capabilities/interrupt 回执），建议 ≥ 2.1.268。协议细节与实测佐证见任务研究 `.trellis/tasks/10-22-agent-interactive-session/research/claude-cli-streaming-input.md`。
+- 版本门槛：CLI ≥ 2.1.205（capabilities/interrupt 回执），建议 ≥ 2.1.268。协议细节与实测佐证见任务研究 `tasks/archive/2026-12/2026-10-22-agent-interactive-session/research/claude-cli-streaming-input.md`。
 - provider 抽象：MVP 单 claude 实现；多 CLI 扩展点在 processFactory 与参数组装处分派，勿在业务层散落 `if cli == "xxx"`。
 
 ### 3.1 选择题交互契约（chat-question）
@@ -256,7 +256,7 @@ const sessionBusy = Object.values(chatTasks.value).some(
 
 ### Extensibility
 
-阶段 1–7 已接真实委派工具面：复用 `announceSubagent`/`emitChatTaskEvent` 单点、`workState`/`stopReason` 口径、稳定 requestId 与 `requestId`+`eventSeq` 二维判别；父取消仅级联「排队中或 `requires_action`」的直接子；输入底栏快捷入口与斜杠补全按意图前缀插入实现（见上文契约）。阶段 7 跨层同步已收口：两个委派错误码三处对齐、`claude` 能力 `subagents=true`、`wailsjs` 三处逐项核对无缺项、`applySink`/`RPCHiddenMethods`/`WSHub seq` 仅复核零改动（见本任务 `.trellis/tasks/12-10-acp-p1-cross-layer-sync/`）；阶段 8 分层全量测试已执行：后端四层门禁（model/server ≥80%、service ≥76%、util ≥40%）与前端四指标 ≥70% 全部通过，§6 六类断言均有可证伪证据；E2E 补「同 requestId 三态序号判别 + 面板切回在途白名单恢复」组合用例（见 `frontend/e2e/ai-chat.spec.js`「委派事件恢复」describe），后端不新增跨进程空跑用例（幂等表与 `eventSeqs` 均为内存态，跨进程语义由前端二维判别承担）。P2 首批多 provider 接入收口为能力字段契约：能力来源仍是静态标注单点、语义为本仓已接入，字段缺省等价全 false；真正的 ACP `initialize` 握手延后/条件触发，前端降级路径不变。
+阶段 1–7 已接真实委派工具面：复用 `announceSubagent`/`emitChatTaskEvent` 单点、`workState`/`stopReason` 口径、稳定 requestId 与 `requestId`+`eventSeq` 二维判别；父取消仅级联「排队中或 `requires_action`」的直接子；输入底栏快捷入口与斜杠补全按意图前缀插入实现（见上文契约）。阶段 7 跨层同步已收口：两个委派错误码三处对齐、`claude` 能力 `subagents=true`、`wailsjs` 三处逐项核对无缺项、`applySink`/`RPCHiddenMethods`/`WSHub seq` 仅复核零改动（见本任务 `tasks/archive/2026-12/2026-12-10-12-10-acp-p1-cross-layer-sync/`）；阶段 8 分层全量测试已执行：后端四层门禁（model/server ≥80%、service ≥76%、util ≥40%）与前端四指标 ≥70% 全部通过，§6 六类断言均有可证伪证据；E2E 补「同 requestId 三态序号判别 + 面板切回在途白名单恢复」组合用例（见 `frontend/e2e/ai-chat.spec.js`「委派事件恢复」describe），后端不新增跨进程空跑用例（幂等表与 `eventSeqs` 均为内存态，跨进程语义由前端二维判别承担）。P2 首批多 provider 接入收口为能力字段契约：能力来源仍是静态标注单点、语义为本仓已接入，字段缺省等价全 false；真正的 ACP `initialize` 握手延后/条件触发，前端降级路径不变。
 
 **P2 Q3 task DAG（2026-12-12 落地）**：节点 ID 复用委派稳定键 `requestId`，依赖声明经 service 域 MCP 入参 `dependsOn []string`（未知依赖可先声明后注册）；内存注册表 `dagNodes` 与 `delegations` 同键同锁（均为 `s.mu`），不落盘、不新增事件前缀。登记时沿 `dependsOn` 做 DFS 增量无环校验，成环立即返回 `E_CHAT_DELEGATE_CYCLE`，不写注册表、不 spawn、不发事件、不占进程槽位。依赖全部 `done` 才把 `waiting` 节点切回可启动并复用 `delegateTask` 同一 spawn 与 `emitChatTaskEvent` 出口；依赖 `failed`/`cancelled` 时等待方保持 `waiting`（独立分支继续），不自动失败、不自动取消、不级联兄弟，解阻塞须用新 `requestId` 重派并显式声明新依赖。`waiting` 节点未 spawn、无事件、不在 `ListChatActiveTasks(parentID)` 在途列表、不阻塞父轮终态；`task_status` 经 `dependsOn`/`waitingDeps`/`depsSatisfied` 暴露等待面。`workState`/`stopReason` 单轮判定与 `requestId`+`eventSeq` 二维判别零改动，不新增 App 方法、`model/` 导出字段、Wails 生成面、面板或 UI gating；`applySink`/`server/ws.go`/`AiFunctionService` 仅复核零改动，新错误码三处同步（见 [logging-and-errors.md](logging-and-errors.md) §4.3）。
 

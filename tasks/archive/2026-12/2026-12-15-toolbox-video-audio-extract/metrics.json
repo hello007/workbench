@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "task_id": "2026-12-15-toolbox-video-audio-extract",
+  "generated_at": "2026-12-15T17:56:06+08:00",
+  "source": "transcript",
+  "sessions": [
+    "02bde48c-4d43-4172-9f22-6faeb987d3bb"
+  ],
+  "missing_sessions": [],
+  "corrupt_lines": 0,
+  "subagent_files": 2,
+  "main": {
+    "tokens": {
+      "input": 593096,
+      "output": 228699,
+      "cache_creation": 0,
+      "cache_read": 63566272,
+      "total": 821795
+    },
+    "turns": 10,
+    "tools": {
+      "Agent": 2,
+      "AskUserQuestion": 4,
+      "Bash": 121,
+      "Edit": 63,
+      "Grep": 2,
+      "Read": 6,
+      "Skill": 2,
+      "Write": 11
+    },
+    "duration": {
+      "first_ts": "2026-12-15T08:30:57.127000+00:00",
+      "last_ts": "2026-12-15T09:56:06.102000+00:00",
+      "wall_seconds": 5108.975
+    }
+  },
+  "subagent": {
+    "tokens": {
+      "input": 514239,
+      "output": 71406,
+      "cache_creation": 0,
+      "cache_read": 3930496,
+      "total": 585645
+    },
+    "turns": 2,
+    "tools": {
+      "Bash": 14,
+      "Glob": 3,
+      "Grep": 24,
+      "Read": 17
+    },
+    "duration": {
+      "first_ts": "2026-12-15T08:31:40.730000+00:00",
+      "last_ts": "2026-12-15T09:52:20.316000+00:00",
+      "wall_seconds": 4839.586
+    }
+  },
+  "subagent_by_type": {
+    "aof-research": {
+      "tokens": {
+        "input": 263087,
+        "output": 35395,
+        "cache_creation": 0,
+        "cache_read": 1880512,
+        "total": 298482
+      },
+      "turns": 1,
+      "tools": {
+        "Glob": 3,
+        "Grep": 23,
+        "Read": 11
+      },
+      "duration": {
+        "first_ts": "2026-12-15T08:31:40.730000+00:00",
+        "last_ts": "2026-12-15T08:34:47.646000+00:00",
+        "wall_seconds": 186.916
+      }
+    },
+    "aof-verifier": {
+      "tokens": {
+        "input": 251152,
+        "output": 36011,
+        "cache_creation": 0,
+        "cache_read": 2049984,
+        "total": 287163
+      },
+      "turns": 1,
+      "tools": {
+        "Bash": 14,
+        "Grep": 1,
+        "Read": 6
+      },
+      "duration": {
+        "first_ts": "2026-12-15T09:49:15.716000+00:00",
+        "last_ts": "2026-12-15T09:52:20.316000+00:00",
+        "wall_seconds": 184.6
+      }
+    }
+  }
+}

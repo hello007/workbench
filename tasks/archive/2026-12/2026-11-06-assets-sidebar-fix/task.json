@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-11-06-assets-sidebar-fix",
+  "slug": "assets-sidebar-fix",
+  "title": "素材管理侧边栏体验优化与问题修复",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-11-06T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:54+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "素材管理侧边栏 6 项使用问题：~$ 临时文件忽略、解析失败原因可见、文件夹树打开当前目录与粘贴目标、文件夹树收起子目录、文件视图删除单文件、文件夹树右键菜单",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P2",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": null,
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-11-06T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-11-06T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:54+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 11-06-assets-sidebar-fix）"
+    }
+  ],
+  "rev": 1
+}

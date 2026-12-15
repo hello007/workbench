@@ -1,8 +1,8 @@
 ---
-harnessVersion: 1.10.1
+harnessVersion: 1.12.0
 stack: mixed-generic-vue
-initMode: init
-initDate: "2026-11-05"
+initMode: update
+initDate: "2026-12-15"
 ---
 
 # agent-resources 目录导览
@@ -22,7 +22,7 @@ initDate: "2026-11-05"
 
 常驻层由仓根 `AGENTS.md`（Claude Code 经 `CLAUDE.md` 的 `@AGENTS.md` 导入）承担；按需文档一律经根目录索引进入，**不要通读目录**。
 
-> 与本仓既有体系的关系：任务分流与工作流注入由 Trellis 体系（`.trellis/workflow.md`，经 `.claude/settings.json` 的 SessionStart hook 注入）承担；本目录不重复该职责，专注于约定（规则）、参考（现状）与场景剧本。
+> 与本仓既有体系的关系：任务分流与工作流注入由 aof 体系（`.aof/`，经 `.claude/settings.json` 的 UserPromptSubmit hook 注入）承担；本目录不重复该职责，专注于约定（规则）、参考（现状）与场景剧本。
 
 ## 2. 目录一览
 

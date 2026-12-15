@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-10-30-powerpoint-com",
+  "slug": "powerpoint-com",
+  "title": "探针：PowerPoint COM 多实例并行导出与单次导出可行性",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-10-30T00:00:00+08:00",
+  "updated_at": "2026-12-14T22:46:52+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "meta": {
+    "description": "真机探针：① 多实例 CreateObject 是否独立进程；② 两实例并发导页总耗时；③ 单页 small/hd/BMP 耗时；④ Go 侧 hd PNG 解码+缩放耗时；⑤ Presentation.Export 整本导出命名与页序映射。",
+    "dev_type": null,
+    "scope": null,
+    "package": null,
+    "priority": "P1",
+    "creator": "liuyang",
+    "base_branch": "master",
+    "worktree_path": null,
+    "commit": null,
+    "pr_url": null,
+    "subtasks": [],
+    "children": [],
+    "parent": "10-31-next-enhancements",
+    "relatedFiles": [],
+    "notes": "",
+    "meta": {}
+  },
+  "progress_notes": [],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-10-30T00:00:00+08:00",
+      "approved_by": "trellis-migrate"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": null,
+      "approved_by": null
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": null,
+      "approved_by": null
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "trellis-migrate",
+    "at": "2026-11-01T00:00:00+08:00",
+    "notes": "自 Trellis 迁移",
+    "submitted_session": null,
+    "executor": "manual"
+  },
+  "history": [
+    {
+      "at": "2026-12-14T22:46:52+08:00",
+      "from": null,
+      "to": "done",
+      "actor": "migrate",
+      "note": "自 Trellis 迁移（原状态 completed，原目录 10-30-powerpoint-com）"
+    }
+  ],
+  "rev": 1
+}

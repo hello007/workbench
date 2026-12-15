@@ -22,6 +22,12 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
   SplitPptxPerPage: vi.fn(() => Promise.resolve({ outputDir: '', files: [], pageCount: 0 })),
   SplitPptxFolder: vi.fn(() => Promise.resolve({ dirPath: '', total: 0, items: [] })),
   CancelPptxSplit: vi.fn(() => Promise.resolve(false)),
+  // AudioExtractPanel（stub 替换不挂载）import 链所需导出：工厂缺键时 ESM
+  // 命名导入报缺导出，须与真实 wailsjs 导出面保持同步
+  ExtractAudio: vi.fn(() => Promise.resolve({ outputPath: '', copied: false })),
+  CancelAudioExtract: vi.fn(() => Promise.resolve(false)),
+  CheckFileExists: vi.fn(() => Promise.resolve(false)),
+  SaveFileDialog: vi.fn(() => Promise.resolve('')),
   OpenFileDialog: vi.fn(() => Promise.resolve('')),
   OpenDirectoryDialog: vi.fn(() => Promise.resolve(''))
 }))
@@ -32,7 +38,7 @@ vi.mock('../../../wailsjs/runtime/runtime', () => ({
   EventsOff: vi.fn()
 }))
 
-// 图标按需 mock：ToolboxPanel 用 CopyDocument / Cpu / Connection / Document / Key / Guide / Files
+// 图标按需 mock：ToolboxPanel 用 CopyDocument / Cpu / Connection / Document / Key / Guide / Files / Headset
 // （标题栏图标为本地 ToolboxIcon 组件，不走 element-plus）
 vi.mock('@element-plus/icons-vue', () => ({
   CopyDocument: { template: '<i class="i-copy" />' },
@@ -41,19 +47,21 @@ vi.mock('@element-plus/icons-vue', () => ({
   Document: { template: '<i class="i-document" />' },
   Key: { template: '<i class="i-key" />' },
   Guide: { template: '<i class="i-guide" />' },
-  Files: { template: '<i class="i-files" />' }
+  Files: { template: '<i class="i-files" />' },
+  Headset: { template: '<i class="i-headset" />' }
 }))
 
 const stubs = {
   'el-icon': { template: '<i><slot /></i>', props: ['size'] },
-  // 七个内容面板：桩仅以特征 class 反映挂载与否（v-if 切换 = 卸载/挂载）
+  // 八个内容面板：桩仅以特征 class 反映挂载与否（v-if 切换 = 卸载/挂载）
   CopyToPanel: { template: '<div class="copy-to-panel-stub" />' },
   ProcessManagerPanel: { template: '<div class="process-manager-panel-stub" />' },
   PortListPanel: { template: '<div class="port-list-panel-stub" />' },
   JsonYamlToolPanel: { template: '<div class="json-yaml-tool-panel-stub" />' },
   EnvVarPanel: { template: '<div class="env-var-panel-stub" />' },
   HostsPanel: { template: '<div class="hosts-panel-stub" />' },
-  PptSplitPanel: { template: '<div class="ppt-split-panel-stub" />' }
+  PptSplitPanel: { template: '<div class="ppt-split-panel-stub" />' },
+  AudioExtractPanel: { template: '<div class="audio-extract-panel-stub" />' }
 }
 
 const createWrapper = () => mount(ToolboxPanel, { global: { stubs } })
@@ -65,7 +73,8 @@ const panelStubClass = {
   jsonYamlTool: '.json-yaml-tool-panel-stub',
   envVars: '.env-var-panel-stub',
   hosts: '.hosts-panel-stub',
-  pptSplit: '.ppt-split-panel-stub'
+  pptSplit: '.ppt-split-panel-stub',
+  audioExtract: '.audio-extract-panel-stub'
 }
 
 describe('ToolboxPanel', () => {
@@ -82,10 +91,10 @@ describe('ToolboxPanel', () => {
     }
   })
 
-  it('渲染标题栏与 7 个功能清单项', () => {
+  it('渲染标题栏与 8 个功能清单项', () => {
     wrapper = createWrapper()
     expect(wrapper.find('.panel-header').text()).toContain('工具箱')
-    expect(wrapper.findAll('.toolbox-nav-item').length).toBe(7)
+    expect(wrapper.findAll('.toolbox-nav-item').length).toBe(8)
     const names = wrapper.findAll('.toolbox-nav-name').map((n) => n.text())
     expect(names).toEqual([
       '拷贝到',
@@ -94,7 +103,8 @@ describe('ToolboxPanel', () => {
       'JSON/YAML 工具',
       '环境变量',
       'hosts 文件',
-      'PPT 拆分'
+      'PPT 拆分',
+      '音频提取'
     ])
   })
 
@@ -123,7 +133,7 @@ describe('ToolboxPanel', () => {
     expect(wrapper.find(panelStubClass.pptSplit).exists()).toBe(false)
   })
 
-  it('逐一切换 7 个工具均渲染对应内容面板（全程无弹窗）', async () => {
+  it('逐一切换 8 个工具均渲染对应内容面板（全程无弹窗）', async () => {
     wrapper = createWrapper()
     for (const [id, stubClass] of Object.entries(panelStubClass)) {
       const item = wrapper.findAll('.toolbox-nav-item').find((el) => {
@@ -135,7 +145,8 @@ describe('ToolboxPanel', () => {
           jsonYamlTool: 'JSON/YAML',
           envVars: '环境变量',
           hosts: 'hosts',
-          pptSplit: 'PPT 拆分'
+          pptSplit: 'PPT 拆分',
+          audioExtract: '音频提取'
         }
         return el.text().includes(toolNames[id])
       })
