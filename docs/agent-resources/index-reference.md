@@ -28,5 +28,4 @@
 
 | 文档 | 内容 | 适用场景 |
 |------|------|----------|
-
-*暂无文档，待项目演进沉淀。新条目在此登记，格式：`| docs/agent-resources/reference/internal-mechanisms/<名称>.md | <机制说明> | <适用场景> |`*
+| `docs/agent-resources/reference/trellis-aof-migration.md` | trellis→aof 迁移契约：id 生成规则、归档分桶按执行月、迁移范围（research 不随迁）、history note 反查锚点 | 定位迁移后历史任务、解读迁移数据、反查源目录映射 |

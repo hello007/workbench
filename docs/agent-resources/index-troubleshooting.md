@@ -22,8 +22,7 @@
 
 | 文档 | 关键字 | 审核状态 | 到期日 |
 |------|--------|----------|--------|
-
-*暂无条目*
+| [aof-migrate-slug-dedup-starts-at-2.md](troubleshooting/aof-migrate-slug-dedup-starts-at-2.md) | aof migrate 撞名序号 -2 起步 / 重复迁移假副本 / archive 归档目标已存在 / tasks/ 孤儿目录 | 已审核 | 2027-06-14 |
 
 ## 依赖与打包
 
