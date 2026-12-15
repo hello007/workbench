@@ -1,0 +1,303 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-12-15-toolbox-video-audio-extract",
+  "slug": "toolbox-video-audio-extract",
+  "title": "工具箱：视频音频提取",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-12-15T16:31:16+08:00",
+  "updated_at": "2026-12-15T17:55:02+08:00",
+  "owner": "liuyang",
+  "branch": null,
+  "engine": "claude_code",
+  "capability_profile": {
+    "context_injection": "hook",
+    "verification": "subagent",
+    "command_surface": "slash"
+  },
+  "capability_grading": {
+    "skills_assembly": "full",
+    "command_surface": "full",
+    "hook_events": "full",
+    "sub_agents": "full"
+  },
+  "meta": {
+    "specsLocate": {
+      "at": "2026-12-15T16:55:43+08:00",
+      "result": "read",
+      "checklist": "implement.md 必读检查单"
+    },
+    "distill": {
+      "at": "2026-12-15T17:55:02+08:00",
+      "by": "liuyang",
+      "files": [
+        "docs/spec/logging-and-errors.md",
+        "docs/spec/e2e-testing.md"
+      ],
+      "skipped": 0,
+      "reason": ""
+    }
+  },
+  "progress_notes": [
+    {
+      "at": "2026-12-15T16:31:49+08:00",
+      "by": "liuyang",
+      "text": "进入 /aof-brainstorm：勘察中（工具箱注册、外部二进制先例、长任务模式、契约同步点）"
+    },
+    {
+      "at": "2026-12-15T17:26:00+08:00",
+      "by": "liuyang",
+      "text": "编码完成：后端（model/service/app/装配/applySink/RPCHiddenMethods 核对不入清单）+ 前端（error.js 四处、SettingsPanel ffmpegPath、ToolboxPanel 第 8 工具、AudioExtractPanel 含手输覆盖确认 CheckFileExists+ElMessageBox、单测 24 用例、E2E 3 用例）；回归 go vet/go test 7 包全 ok、npm test 138 文件 3279 用例全绿、E2E 音频提取 3/3；deviation：无（覆盖确认经现成 CheckFileExists 落地与 design 一致）"
+    },
+    {
+      "at": "2026-12-15T17:52:31+08:00",
+      "by": "liuyang",
+      "text": "主 agent 复核：抽查错误码四处同步（error.js ErrorCode/WARNING_CODES/分流）与装配两处（app_services.go 字段+构造）证据与实物一致；验收人观察项（implement.md 必读检查单备注『同级放置』笔误，实物 spec 在 __tests__/ 正确）确认为文档笔误不判失败，不改判 verification"
+    }
+  ],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-12-15T16:48:56+08:00",
+      "approved_by": "liuyang",
+      "sha256": "4c6606b7d81ea366727d9d195c9c6ad15414a21637b5ea2878dd2c818360d4c4"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": "2026-12-15T16:53:41+08:00",
+      "approved_by": "liuyang",
+      "sha256": "a290d4cd1587df10052cacfb4ae4df379b500bf89ea4455145e848fb0d7fbf0c"
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": "2026-12-15T16:53:56+08:00",
+      "approved_by": "liuyang",
+      "sha256": "9b3e6d75676d9659f076980092496a83cce8d7c92939dac9d21bf69d0d03cb97"
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "aof-verifier",
+    "at": "2026-12-15T17:52:00+08:00",
+    "notes": "Spec 8 条全通过：1)入口注册 ToolboxPanel.vue:62+AudioExtractPanel.vue 存在；2)三态单测 test:77/89/102+错误码四处(app_error.go:182-185/error.js:104-107/153-155/230-231)；3)命令构造 6 用例含 copy 模式(-c:a copy 为 design.md:87 定案形态,等价原文 -acodec)；4)取消按 design.md:118 决议断言 E_AUDIO_EXTRACT_CANCELLED(test:164-198)+register/unregister 命中 audio_extract.go:156/170；5)web_serve.go:377 SetEventSink+app_services.go:76/258 装配；6)wailsjs 三处 App.js:149/429+App.d.ts:79/219+models.ts:2025/2041,无具名 string(model/audio.go:5 显式规避)；7)集成测试实跑 SKIP 显式标注(test:305),断言体含存在+大小>0,ffprobe 按 design.md:155 OR 条款放宽；8)检查记录 10 项全 exit=0,抽查 go-vet 与 fe-unit(24 用例)实跑 exit=0。Standards：装配两处/错误码四处/wailsjs 三处/applySink/RPCHiddenMethods 判定留痕(app_audio_extract.go:16-17,main.go 未入)/EventsOn 闭包注销(:316-318)/设置顶层标量双单点零改动(settings.go:486)全符合；改动 18 文件逐一核对均服务本需求,无超前抽象与调用方兜底掩盖。观察项(不判失败)：implement.md:57 备注『spec 同级放置』与实物 __tests__ 目录不符,分步清单未规定目录,存量惯例实为 __tests__,不构成偏离。",
+    "submitted_session": "02bde48c-4d43-4172-9f22-6faeb987d3bb",
+    "executor": "subagent",
+    "checks_mode": "deterministic",
+    "checks_degrade_reason": null,
+    "checks": [
+      {
+        "id": "cmd-args",
+        "desc": "",
+        "command": "go test ./service/ -run TestBuildFfmpegArgs -v",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "ffmpeg-locate",
+        "desc": "",
+        "command": "go test ./service/ -run TestResolveFfmpegExecutable -v",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "cancel-semantics",
+        "desc": "",
+        "command": "go test ./service/ -run TestAudioExtractCancel -v",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "go-vet",
+        "desc": "",
+        "command": "go vet ./...",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "go-test",
+        "desc": "",
+        "command": "go test ./...",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "fe-unit",
+        "desc": "",
+        "command": "cd frontend && npm test -- --run AudioExtractPanel",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "fe-test",
+        "desc": "",
+        "command": "cd frontend && npm test",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "errcode-sync",
+        "desc": "",
+        "command": "grep -rc \"E_AUDIO_EXTRACT_CANCELLED\" model/app_error.go frontend/src/utils/error.js",
+        "expect": "each>=1",
+        "required": true
+      },
+      {
+        "id": "wailsjs-sync",
+        "desc": "",
+        "command": "grep -c \"ExtractAudio\\|CancelAudioExtract\" frontend/wailsjs/go/main/App.js",
+        "expect": "count>=2",
+        "required": true
+      },
+      {
+        "id": "assembly-sync",
+        "desc": "",
+        "command": "grep -c \"AudioExtractService\" app_services.go && grep -c \"audioExtractSvc\" web_serve.go",
+        "expect": "2 then 1, both exit=0",
+        "required": true
+      }
+    ],
+    "check_results": [
+      {
+        "id": "cmd-args",
+        "exit_code": 0,
+        "at": "2026-12-15T17:45:31+08:00",
+        "note": "6 子用例全 PASS"
+      },
+      {
+        "id": "ffmpeg-locate",
+        "exit_code": 0,
+        "at": "2026-12-15T17:45:32+08:00",
+        "note": "4 子用例全 PASS"
+      },
+      {
+        "id": "cancel-semantics",
+        "exit_code": 0,
+        "at": "2026-12-15T17:45:34+08:00",
+        "note": "取消 sentinel 与幂等 PASS（集成用例 skip）"
+      },
+      {
+        "id": "go-vet",
+        "exit_code": 0,
+        "at": "2026-12-15T17:45:39+08:00",
+        "note": "全部包无告警"
+      },
+      {
+        "id": "go-test",
+        "exit_code": 0,
+        "at": "2026-12-15T17:47:09+08:00",
+        "note": "7 包全 ok"
+      },
+      {
+        "id": "fe-unit",
+        "exit_code": 0,
+        "at": "2026-12-15T17:48:28+08:00",
+        "note": "24 用例全 PASS"
+      },
+      {
+        "id": "fe-test",
+        "exit_code": 0,
+        "at": "2026-12-15T17:48:28+08:00",
+        "note": "138 文件全 PASS"
+      },
+      {
+        "id": "errcode-sync",
+        "exit_code": 0,
+        "at": "2026-12-15T17:48:28+08:00",
+        "note": "app_error.go=1 error.js=1"
+      },
+      {
+        "id": "assembly-sync",
+        "exit_code": 0,
+        "at": "2026-12-15T17:48:28+08:00",
+        "note": "app_services=2 web_serve=1"
+      },
+      {
+        "id": "wailsjs-sync",
+        "exit_code": 0,
+        "at": "2026-12-15T17:48:29+08:00",
+        "note": "4 命中"
+      }
+    ],
+    "failure_kind": null,
+    "capability_snapshot": {
+      "at": "2026-12-15T17:45:21+08:00",
+      "platform": "claude_code",
+      "seams": {
+        "skills_assembly": "full",
+        "command_surface": "full",
+        "hook_events": "full",
+        "sub_agents": "full"
+      },
+      "degraded": [],
+      "runtime": []
+    },
+    "manual_review": null
+  },
+  "history": [
+    {
+      "at": "2026-12-15T16:31:16+08:00",
+      "from": null,
+      "to": "planning",
+      "actor": "liuyang",
+      "note": "创建任务"
+    },
+    {
+      "at": "2026-12-15T16:48:24+08:00",
+      "from": "planning",
+      "to": "designing",
+      "actor": "liuyang",
+      "note": "确认 PRD（prd.md）"
+    },
+    {
+      "at": "2026-12-15T16:48:55+08:00",
+      "from": "designing",
+      "to": "planning",
+      "actor": "liuyang",
+      "note": "修正锚点格式：3 处补全路径、app_preview.go 行号 76→75（脚本可达性检查告警）"
+    },
+    {
+      "at": "2026-12-15T16:48:56+08:00",
+      "from": "planning",
+      "to": "designing",
+      "actor": "liuyang",
+      "note": "确认 PRD（prd.md）"
+    },
+    {
+      "at": "2026-12-15T16:53:41+08:00",
+      "from": "designing",
+      "to": "designing",
+      "actor": "liuyang",
+      "note": "确认设计文档（design.md），停留 designing"
+    },
+    {
+      "at": "2026-12-15T16:53:56+08:00",
+      "from": "designing",
+      "to": "implementing",
+      "actor": "liuyang",
+      "note": "确认实现计划（implement.md）"
+    },
+    {
+      "at": "2026-12-15T16:55:43+08:00",
+      "from": "implementing",
+      "to": "implementing",
+      "actor": "liuyang",
+      "note": "规范阅读留痕（result: read）"
+    },
+    {
+      "at": "2026-12-15T17:45:21+08:00",
+      "from": "implementing",
+      "to": "checking",
+      "actor": "liuyang",
+      "note": "送检（能力降级 0 项），等待独立验收"
+    },
+    {
+      "at": "2026-12-15T17:52:00+08:00",
+      "from": "checking",
+      "to": "done",
+      "actor": "aof-verifier",
+      "note": "验收通过"
+    }
+  ],
+  "rev": 36
+}
