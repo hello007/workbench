@@ -124,6 +124,10 @@ type AppError struct {
 | `ErrCodeWebLinkFolderExists` | `E_WEB_LINK_FOLDER_EXISTS` | 网页地址缓存（侧边栏「个人数据」） | warning（新建显式目录与 `folders` 清单项重复；`webLinkFolderExists` 单点按 `strings.EqualFold` 全等判定，2026-12-01 目录持久化新增，创建动作不发生） |
 | `ErrCodeWebLinkFolderNotEmpty` | `E_WEB_LINK_FOLDER_NOT_EMPTY` | 网页地址缓存（侧边栏「个人数据」） | warning（删除显式目录时该目录或其任意子目录下仍有网址；`webLinkPathPrefixMatch` 段边界判定，前端即时守卫 + 后端二次校验，2026-12-01 新增，删除动作不发生） |
 | `ErrCodeWebLinkImportInvalid` | `E_WEB_LINK_IMPORT_INVALID` | 网页地址缓存（侧边栏「个人数据」） | error（`ImportJSON` 整批校验失败或一次性落盘失败；非法 JSON/字段类型错/schemaVersion 不兼容/单条 URL 或路径非法/`folders` 项非法或为空/落盘失败，整批不落盘无半态） |
+| `ErrCodeAudioExtractFfmpegNotFound` | `E_AUDIO_EXTRACT_FFMPEG_NOT_FOUND` | 音频提取（工具箱） | warning（配置路径与 PATH 均未找到 ffmpeg，面板展示安装指引；2026-12-15 工具箱音频提取新增，`resolveFfmpegExecutable` 双级定位失败返回） |
+| `ErrCodeAudioExtractCancelled` | `E_AUDIO_EXTRACT_CANCELLED` | 音频提取（工具箱） | warning（提取被用户取消，中性提示非 error；2026-12-15 新增，`ErrAudioExtractCancelled` sentinel 承载，对齐 E_ASSETS_CANCELLED 模式） |
+| `ErrCodeAudioExtractInvalidParams` | `E_AUDIO_EXTRACT_INVALID_PARAMS` | 音频提取（工具箱） | warning（模式/格式/码率白名单校验拒绝，前端表单已挡后端防御保留；2026-12-15 新增） |
+| `ErrCodeAudioExtractFailed` | `E_AUDIO_EXTRACT_FAILED` | 音频提取（工具箱） | error（ffmpeg 执行失败：文件不存在/损坏/格式不兼容/输出不可写，消息含 stderr 尾部 4KB 摘要；无损拷贝容器不兼容时引导改用重编码；2026-12-15 新增） |
 | `ErrCodeRPCBadRequest` | `E_RPC_BAD_REQUEST` | RPC 协议层（serve 浏览器模式） | error（请求体非法/方法不允许） |
 | `ErrCodeRPCMethodNotFound` | `E_RPC_METHOD_NOT_FOUND` | RPC 协议层（serve 浏览器模式） | error（方法不存在或未导出） |
 | `ErrCodeRPCMethodUnsupported` | `E_RPC_METHOD_UNSUPPORTED` | RPC 协议层（serve 浏览器模式） | error（签名形态不受支持，如变参） |
@@ -316,6 +320,7 @@ catch (error) {
 
 - 取消注册表 `cancels` 与 `opLocks` 同 `opMu` 保护，键经 `normalizeRepoKey` 与锁一致。
 - 新增长操作接入取消 = 自建 `context.WithCancel` + `registerCancel`/`unregisterCancel` defer LIFO（先注销后释放锁）+ `mapCancelError` 统一映射 `ErrOperationCancelled`（`E_GIT_CANCELLED`，前端 warning 中性提示）。
+- **新域取消码现状与默认取向（2026-12-15 音频提取域确立）**：pptx 拆分复用 `E_GIT_CANCELLED` 属历史决策；素材域（`E_ASSETS_CANCELLED`，2026-10-13）与音频提取域（`E_AUDIO_EXTRACT_CANCELLED`，2026-12-15）两例均独立建码——**新增业务域默认独立取消码**（sentinel = `ErrXxxCancelled`，映射函数 `mapXxxCancelError` 对齐 `mapAssetsCancelError`），禁再复用 `E_GIT_CANCELLED`（语义自解释、前端文案可定制，不依赖 Git 语境）。
 
 ### 现有覆盖清单
 

@@ -37,7 +37,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { Connection, CopyDocument, Cpu, Document, Files, Guide, Key } from '@element-plus/icons-vue'
+import { Connection, CopyDocument, Cpu, Document, Files, Guide, Headset, Key } from '@element-plus/icons-vue'
 import CopyToPanel from './CopyToPanel.vue'
 import ProcessManagerPanel from './ProcessManagerPanel.vue'
 import PortListPanel from './PortListPanel.vue'
@@ -45,6 +45,7 @@ import JsonYamlToolPanel from './JsonYamlToolPanel.vue'
 import EnvVarPanel from './EnvVarPanel.vue'
 import HostsPanel from './HostsPanel.vue'
 import PptSplitPanel from './PptSplitPanel.vue'
+import AudioExtractPanel from './AudioExtractPanel.vue'
 import ToolboxIcon from './icons/ToolboxIcon.vue'
 
 defineEmits(['close'])
@@ -57,7 +58,8 @@ const tools = [
   { id: 'jsonYamlTool', name: 'JSON/YAML 工具', icon: Document, component: JsonYamlToolPanel },
   { id: 'envVars', name: '环境变量', icon: Key, component: EnvVarPanel },
   { id: 'hosts', name: 'hosts 文件', icon: Guide, component: HostsPanel },
-  { id: 'pptSplit', name: 'PPT 拆分', icon: Files, component: PptSplitPanel }
+  { id: 'pptSplit', name: 'PPT 拆分', icon: Files, component: PptSplitPanel },
+  { id: 'audioExtract', name: '音频提取', icon: Headset, component: AudioExtractPanel }
 ]
 
 const activeToolId = ref('copyTo')

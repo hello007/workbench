@@ -69,6 +69,13 @@
             </div>
             <el-input v-model="tessoaPath" size="small" class="input-w-xl" :placeholder="tessoaPathPlaceholder" @change="onSettingsChange" />
           </div>
+          <div class="settings-item">
+            <div class="settings-item-info">
+              <div class="settings-item-label">ffmpeg 程序路径</div>
+              <div class="settings-item-desc">工具箱「音频提取」优先使用该可执行文件；留空则自动探测 PATH 中的 ffmpeg，均不可用时功能不可用并给出安装指引</div>
+            </div>
+            <el-input v-model="ffmpegPath" size="small" class="input-w-xl" :placeholder="ffmpegPathPlaceholder" @change="onSettingsChange" />
+          </div>
           <!-- 外部 diff 工具 -->
           <div class="settings-section-title settings-section-title--spaced">外部 diff 工具</div>
           <div class="settings-item">
@@ -781,6 +788,7 @@ const gitBashPath = ref('C:\\Program Files\\Git\\bin\\bash.exe')
 const wslDistro = ref('')
 const obsidianPath = ref('')
 const tessoaPath = ref('')
+const ffmpegPath = ref('')
 const excludeDirs = ref([])
 const excludeFiles = ref([])
 const newExcludeDir = ref('')
@@ -805,6 +813,11 @@ const tessoaPathPlaceholder = computed(() =>
   settingsStore.isWindowsPlatform
     ? '如 C:\\Tools\\tessoa\\tessoa.exe'
     : '如 /opt/tessoa/tessoa'
+)
+const ffmpegPathPlaceholder = computed(() =>
+  settingsStore.isWindowsPlatform
+    ? '如 C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe'
+    : '如 /usr/local/bin/ffmpeg'
 )
 const diffToolPathPlaceholder = computed(() =>
   settingsStore.isWindowsPlatform
@@ -1686,6 +1699,7 @@ async function loadSettings() {
     wslDistro.value = settings.wslDistro || ''
     obsidianPath.value = settings.obsidianPath || ''
     tessoaPath.value = settings.tessoaPath || ''
+    ffmpegPath.value = settings.ffmpegPath || ''
     excludeDirs.value = settings.searchExcludeDirs || []
     excludeFiles.value = settings.searchExcludeFiles || []
     await settingsStore.loadShortcuts()
@@ -1778,6 +1792,7 @@ async function saveGeneralSettings(gpuDisabled) {
   settings.wslDistro = wslDistro.value
   settings.obsidianPath = obsidianPath.value
   settings.tessoaPath = tessoaPath.value
+  settings.ffmpegPath = ffmpegPath.value
   settings.searchExcludeDirs = excludeDirs.value
   settings.searchExcludeFiles = excludeFiles.value
   await SaveSettings(settings)

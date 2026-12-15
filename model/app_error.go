@@ -175,6 +175,15 @@ const (
 	ErrCodePptxPreviewUnavailable = "E_PPTX_PREVIEW_UNAVAILABLE" // 环境不可用：非 Windows 或未检测到 PowerPoint/WPS COM（error，前端降级提示 + 用默认程序打开）
 	ErrCodePptxPreviewFailed      = "E_PPTX_PREVIEW_FAILED"      // 转换失败：文件损坏/COM 调用失败/超时（重试 1 次后仍失败）（error，前端降级提示 + 用默认程序打开）
 
+	// 音频提取域（工具箱「音频提取」：ffmpeg 外部进程提取视频音轨）。
+	// 三码为预期拒绝/引导类（warning），前端 error.js WARNING_CODES 同步分流；
+	// 执行失败为 error（消息含 ffmpeg stderr 尾部摘要）。取消独立成码对齐
+	// E_ASSETS_CANCELLED 模式（独立业务域建中性取消码，不复用 E_GIT_CANCELLED）。
+	ErrCodeAudioExtractFfmpegNotFound = "E_AUDIO_EXTRACT_FFMPEG_NOT_FOUND" // 配置路径与 PATH 均未找到 ffmpeg（warning，面板展示安装指引）
+	ErrCodeAudioExtractCancelled      = "E_AUDIO_EXTRACT_CANCELLED"        // 音频提取被用户取消（warning，中性提示非 error；对齐 E_ASSETS_CANCELLED 模式）
+	ErrCodeAudioExtractInvalidParams  = "E_AUDIO_EXTRACT_INVALID_PARAMS"   // 模式/格式/码率参数非法（warning，白名单校验拒绝）
+	ErrCodeAudioExtractFailed         = "E_AUDIO_EXTRACT_FAILED"           // ffmpeg 执行失败：文件不存在/损坏/格式不兼容/输出不可写（error，消息含 stderr 尾部摘要）
+
 	// 浏览器访问通道 token 管理域（多 token 管理，2026-10 三期 PR1）：
 	// 均为预期拒绝/用户操作错误（warning），前端 error.js WARNING_CODES 同步分流。
 	ErrCodeTokenNotFound      = "E_TOKEN_NOT_FOUND"      // 目标 token 记录不存在或已被删除（列表过期，引导刷新）

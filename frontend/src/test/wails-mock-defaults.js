@@ -324,6 +324,13 @@ export const WAILS_MOCK_DEFAULT_RETURN_VALUES = {
   // 默认无可取消在途拆分：false = 幂等 no-op（对齐 CancelGitOperation 语义）
   CancelPptxSplit: false,
 
+  // ---- 音频提取（工具箱·音频提取面板）----
+  // 形状对齐 model.AudioExtractResult { outputPath, copied }（见 frontend/wailsjs/go/models.ts）；
+  // 默认空结果 = 提取仅在用户操作时调用，空态安全 no-op，用例按需 override
+  ExtractAudio: { outputPath: '', copied: false },
+  // 默认无可取消在途提取：false = 幂等 no-op
+  CancelAudioExtract: false,
+
   // ---- 分支对比（活动栏·分支对比面板，只读 batch 1）----
   // 形状对齐分支对比契约（PRD .trellis/tasks/10-22-branch-compare/prd.md R3-R8）：
   // GetBranchCompareAlignment 返回 {branchA, branchB, mergeBaseHash, commonHistoryCount,

@@ -99,6 +99,12 @@ export const ErrorCode = Object.freeze({
   // 取值与 model/app_error.go PPTX 预览转换域段一致。
   PptxPreviewUnavailable: 'E_PPTX_PREVIEW_UNAVAILABLE', // 环境不可用：非 Windows 或未检测到 PowerPoint/WPS COM（error，前端降级提示 + 用默认程序打开）
   PptxPreviewFailed: 'E_PPTX_PREVIEW_FAILED', // 转换失败：文件损坏/COM 调用失败/超时（error，前端降级提示 + 用默认程序打开）
+  // 音频提取域错误码（工具箱·音频提取：ffmpeg 外部进程提取视频音轨），取值与
+  // model/app_error.go 音频提取域段一致。
+  AudioExtractFfmpegNotFound: 'E_AUDIO_EXTRACT_FFMPEG_NOT_FOUND', // 配置路径与 PATH 均未找到 ffmpeg（warning，面板展示安装指引）
+  AudioExtractCancelled: 'E_AUDIO_EXTRACT_CANCELLED', // 提取被用户取消（warning，中性提示非 error）
+  AudioExtractInvalidParams: 'E_AUDIO_EXTRACT_INVALID_PARAMS', // 模式/格式/码率参数非法（warning，白名单校验拒绝）
+  AudioExtractFailed: 'E_AUDIO_EXTRACT_FAILED', // ffmpeg 执行失败（error，消息含 stderr 尾部摘要）
   // RPC 协议层错误码（serve 浏览器模式 /api/rpc 传输协议错误，非业务域错误）。
   // 取值与 model/app_error.go RPC 协议段常量表一致（server/rpc.go 以别名引用），
   // 由 src/transport/rpc.js 在浏览器模式下 reject 出，前端按 error 分流提示。
@@ -144,6 +150,9 @@ const WARNING_CODES = new Set([
   ErrorCode.AssetsFolderNotEmpty,
   ErrorCode.AssetsSplitSourceDeleteFailed,
   ErrorCode.AssetsSplitOutputConflict,
+  ErrorCode.AudioExtractFfmpegNotFound,
+  ErrorCode.AudioExtractCancelled,
+  ErrorCode.AudioExtractInvalidParams,
   ErrorCode.CartExportInProgress,
   ErrorCode.TokenNotFound,
   ErrorCode.TokenNameRequired,

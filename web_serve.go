@@ -374,6 +374,7 @@ func (m *webServeManager) applySink(hub *server.WSHub) {
 	m.app.gitSvc.SetEventSink(sink)
 	m.app.chatSvc.SetEventSink(sink)
 	m.app.pptxSplitSvc.SetEventSink(sink)
+	m.app.audioExtractSvc.SetEventSink(sink)
 	m.app.assetsSvc.SetEventSink(sink)
 	m.app.pptxMergeSvc.SetEventSink(sink)
 }

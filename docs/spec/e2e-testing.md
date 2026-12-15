@@ -95,6 +95,16 @@ el-table 类表格断言**禁硬编码 `td.nth(n)` 列下标**，先例辅助：
 
 **组件单测命中同类元素，但不是同一机理**：`PromptLibraryPanel.spec.js` 把 `el-input` mock 成单根 `<input>` / `<textarea>` 模板桩（`PromptLibraryPanel.spec.js:49-54`），VTU 默认 `inheritAttrs: true` 使 `data-field` 透传到该桩的根元素，故 `wrapper.find('[data-field="title"]')` 直接命中——与 EP 的 `inheritAttrs: false + useAttrs` 无关。两者结论一致（属性落在输入控件上）但成因不同，因此**桩结构变更（改成多根模板、或显式关闭属性继承）必须同步定位写法**，否则单测会先于 E2E 静默失效。
 
+### 5.5 Element Plus el-select 禁用态断言落内层 wrapper（2026-12-15）
+
+EP 2.14 `el-select` 的禁用态表现与根元素无关：根元素 class 恒为 `el-select <自定义 class>`，`is-disabled` 落在**内层 `.el-select__wrapper`** 上。断言禁用态**禁查根元素**（恒假通过 / 恒假失败两态皆有）：
+
+- ✅ E2E：`expect(page.locator('.ae-bitrate-select .el-select__wrapper')).toHaveClass(/is-disabled/)`
+- ❌ E2E：`expect(page.locator('.ae-bitrate-select')).toHaveClass(/is-disabled/)` —— 根元素无该 class，超时假失败
+- ✅ 组件单测：stub 桩以自定义 `data-disabled` 属性承载禁用态（`data-disabled="1"/"0"`），断言读属性——桩是自绘 template 无 EP 内层结构，两测断言面**刻意不同源**，各自对齐真实 DOM 与桩 DOM
+
+先例：`AudioExtractPanel`（码率选择器在无损拷贝/无损格式下禁用）——E2E 先按根元素 class 断言两次超时假失败，实跑修正为内层 wrapper 后通过；组件单测 `AudioExtractPanel.spec.js` 以 `data-disabled` 断言同态。
+
 ## 6. per-test 覆盖（wailsOverrides）
 
 - 默认所有用例从 `./fixtures` import `{ test, expect }`（非 `@playwright/test`），自动注入 mock
