@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "task_id": "2026-12-15-toolbox-tools-derived-spec",
+  "generated_at": "2026-12-15T22:00:18+08:00",
+  "source": "transcript",
+  "sessions": [
+    "77bd3e1c-b59a-4979-9b96-796eabd5733b"
+  ],
+  "missing_sessions": [],
+  "corrupt_lines": 0,
+  "subagent_files": 2,
+  "main": {
+    "tokens": {
+      "input": 1139252,
+      "output": 286450,
+      "cache_creation": 0,
+      "cache_read": 96754816,
+      "total": 1425702
+    },
+    "turns": 19,
+    "tools": {
+      "Agent": 2,
+      "Bash": 232,
+      "Edit": 43,
+      "Glob": 2,
+      "Grep": 4,
+      "ListAgents": 1,
+      "Read": 21,
+      "ScheduleWakeup": 3,
+      "Skill": 6,
+      "ToolSearch": 1,
+      "Write": 6
+    },
+    "duration": {
+      "first_ts": "2026-12-15T10:13:34.214000+00:00",
+      "last_ts": "2026-12-15T14:00:18.027000+00:00",
+      "wall_seconds": 13603.813
+    }
+  },
+  "subagent": {
+    "tokens": {
+      "input": 521253,
+      "output": 82268,
+      "cache_creation": 0,
+      "cache_read": 3026560,
+      "total": 603521
+    },
+    "turns": 2,
+    "tools": {
+      "Bash": 20,
+      "Glob": 1,
+      "Grep": 6,
+      "Read": 13
+    },
+    "duration": {
+      "first_ts": "2026-12-15T13:41:16.192000+00:00",
+      "last_ts": "2026-12-15T13:49:44.838000+00:00",
+      "wall_seconds": 508.646
+    }
+  },
+  "subagent_by_type": {
+    "aof-verifier": {
+      "tokens": {
+        "input": 521253,
+        "output": 82268,
+        "cache_creation": 0,
+        "cache_read": 3026560,
+        "total": 603521
+      },
+      "turns": 2,
+      "tools": {
+        "Bash": 20,
+        "Glob": 1,
+        "Grep": 6,
+        "Read": 13
+      },
+      "duration": {
+        "first_ts": "2026-12-15T13:41:16.192000+00:00",
+        "last_ts": "2026-12-15T13:49:44.838000+00:00",
+        "wall_seconds": 508.646
+      }
+    }
+  }
+}

@@ -1,0 +1,345 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-12-15-toolbox-tools-derived-spec",
+  "slug": "toolbox-tools-derived-spec",
+  "title": "工具箱 tools 与侧边栏名单同源派生重构",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-12-15T21:27:27+08:00",
+  "updated_at": "2026-12-15T21:57:22+08:00",
+  "owner": null,
+  "branch": null,
+  "engine": "claude_code",
+  "capability_profile": {
+    "context_injection": "hook",
+    "verification": "subagent",
+    "command_surface": "slash"
+  },
+  "capability_grading": {
+    "skills_assembly": "full",
+    "command_surface": "full",
+    "hook_events": "full",
+    "sub_agents": "full"
+  },
+  "meta": {
+    "description": "工具箱 tools 数组抽独立模块，组件单测与 E2E 断言同源派生；侧边栏组件单测五处硬编码 id 名单改派生；check-e2e-sidebar-panels.mjs 扫描面扩展到组件单测",
+    "specsLocate": {
+      "at": "2026-12-15T21:33:18+08:00",
+      "result": "read",
+      "checklist": "implement.md 必读检查单"
+    },
+    "distill": {
+      "at": "2026-12-15T21:57:22+08:00",
+      "by": "agent",
+      "files": [
+        "docs/agent-resources/troubleshooting/TS-004-windows-ci-83-shortname-path-assert.md",
+        "docs/agent-resources/troubleshooting/TS-005-linux-enotdir-not-isnotexist.md",
+        "docs/agent-resources/index-troubleshooting.md"
+      ],
+      "skipped": 0,
+      "reason": ""
+    }
+  },
+  "progress_notes": [
+    {
+      "at": "2026-12-15T21:39:16+08:00",
+      "by": "agent",
+      "text": "实现完成：constants/toolboxTools.js 真相源 + ToolboxPanel.vue 映射改造 + 两 spec 派生 + 守护脚本双源扩展（selftest 17 用例）+ 文档同步四处；防漂移自证与反证均通过"
+    },
+    {
+      "at": "2026-12-15T21:45:44+08:00",
+      "by": "agent",
+      "text": "修正：ToolboxPanel.spec.js 残留名单/数量字面量派生化（toolNames 内联映射删除改文件级 toolNameById、两处 it 标题模板字符串派生、PPT/进程管理定位与注释改 id 叙述）——字面量扫描零命中，5 用例绿"
+    },
+    {
+      "at": "2026-12-15T21:49:58+08:00",
+      "by": "agent",
+      "text": "主 agent 复核：通过——抽查字面量零命中（grep 十词 exit=1）与 toolNameById 派生（spec:7）成立；子 agent nit（§12.4 selftest 用例数 13→17）已修正；任务 done"
+    }
+  ],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-12-15T21:29:10+08:00",
+      "approved_by": null,
+      "sha256": "8915357de4fa1aeb104d312863f6b0dd940a82cbeea67e34a519ae31bb965559"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": "2026-12-15T21:32:30+08:00",
+      "approved_by": null,
+      "sha256": "a9204520f9c17e79f82f76f71f10bbb697713564711fe61fe28a72004d14c423"
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": "2026-12-15T21:32:44+08:00",
+      "approved_by": null,
+      "sha256": "f1ab5ac35e13cb266b92b675e8b408feb939fb37afec6456a6c1c1d11f0452d3"
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "aof-verifier",
+    "at": "2026-12-15T21:49:30+08:00",
+    "notes": "第2轮复验7条全过：13条落盘检查id=exit=expect且重跑于21:47:22-25晚于修正21:45:44覆盖修正后状态；标准5闭环——ToolboxPanel.spec.js内拷贝到/PPT拆分/进程管理/端口占用/环境变量/音频提取/hosts文件/JSON-YAML/8个/toBe(8)十词grep零命中，toolNameById(:7)派生定位(:120,:127,:138)，两it标题模板串派生(:106,:133)，e2e改toHaveCount(TOOLBOX_TOOLS.length)(:51)；标准6三文件fileManager/gitInfo名单字面量零残留(settings命中均store名/CSS class/data-action非名单)；标准7真相源8项无fakeTool已还原；反证由selftest工具箱3id拦截用例坐实且无临时文件残留；Scope第2轮仅动ToolboxPanel.spec.js(mtime21:45:26余文件≤21:37)。遗留nit不阻塞：e2e-testing.md §12.4 selftest计数句共13用例未随工具箱4用例新增更新为17。",
+    "submitted_session": "77bd3e1c-b59a-4979-9b96-796eabd5733b",
+    "executor": "subagent",
+    "checks_mode": "deterministic",
+    "checks_degrade_reason": null,
+    "checks": [
+      {
+        "id": "unit-frontend",
+        "desc": "",
+        "command": "cd frontend && npm test -- --run",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "e2e-toolbox",
+        "desc": "",
+        "command": "cd frontend && npx playwright test e2e/toolbox-panel.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "guard-selftest",
+        "desc": "",
+        "command": "node scripts/check-e2e-sidebar-panels.mjs --selftest",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "guard-e2e",
+        "desc": "",
+        "command": "node scripts/check-e2e-sidebar-panels.mjs",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "guard-src",
+        "desc": "",
+        "command": "node scripts/check-e2e-sidebar-panels.mjs frontend/src",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "e2e-derived",
+        "desc": "",
+        "command": "grep -n TOOLBOX_TOOLS frontend/e2e/toolbox-panel.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "no-count-literal",
+        "desc": "",
+        "command": "grep -n toHaveCount\\(8\\) frontend/e2e/toolbox-panel.spec.js",
+        "expect": "exit=1",
+        "required": true
+      },
+      {
+        "id": "spec-derived",
+        "desc": "",
+        "command": "grep -n TOOLBOX_TOOLS frontend/src/components/__tests__/ToolboxPanel.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "derived-activitybar",
+        "desc": "",
+        "command": "grep -n SIDEBAR_PANELS frontend/src/components/__tests__/ActivityBar.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "derived-settings",
+        "desc": "",
+        "command": "grep -n DEFAULT_IDS = SIDEBAR_PANELS.map frontend/src/components/__tests__/SettingsPanel.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "derived-home",
+        "desc": "",
+        "command": "grep -n SIDEBAR_DEFAULT_ORDER frontend/src/views/__tests__/Home.spec.js",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "module-pure",
+        "desc": "",
+        "command": "grep -nE ^import frontend/src/constants/toolboxTools.js",
+        "expect": "exit=1",
+        "required": true
+      },
+      {
+        "id": "dep-consistency",
+        "desc": "",
+        "command": "node scripts/check-dep-consistency.mjs",
+        "expect": "exit=0",
+        "required": false
+      }
+    ],
+    "check_results": [
+      {
+        "id": "unit-frontend",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:22+08:00",
+        "note": null
+      },
+      {
+        "id": "e2e-toolbox",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:22+08:00",
+        "note": null
+      },
+      {
+        "id": "guard-selftest",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:22+08:00",
+        "note": null
+      },
+      {
+        "id": "guard-e2e",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:22+08:00",
+        "note": null
+      },
+      {
+        "id": "guard-src",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:23+08:00",
+        "note": null
+      },
+      {
+        "id": "e2e-derived",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:23+08:00",
+        "note": null
+      },
+      {
+        "id": "no-count-literal",
+        "exit_code": 1,
+        "at": "2026-12-15T21:47:23+08:00",
+        "note": null
+      },
+      {
+        "id": "spec-derived",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:23+08:00",
+        "note": null
+      },
+      {
+        "id": "derived-activitybar",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:24+08:00",
+        "note": null
+      },
+      {
+        "id": "derived-settings",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:24+08:00",
+        "note": null
+      },
+      {
+        "id": "derived-home",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:24+08:00",
+        "note": null
+      },
+      {
+        "id": "module-pure",
+        "exit_code": 1,
+        "at": "2026-12-15T21:47:24+08:00",
+        "note": null
+      },
+      {
+        "id": "dep-consistency",
+        "exit_code": 0,
+        "at": "2026-12-15T21:47:25+08:00",
+        "note": null
+      }
+    ],
+    "failure_kind": "incomplete",
+    "capability_snapshot": {
+      "at": "2026-12-15T21:45:44+08:00",
+      "platform": "claude_code",
+      "seams": {
+        "skills_assembly": "full",
+        "command_surface": "full",
+        "hook_events": "full",
+        "sub_agents": "full"
+      },
+      "degraded": [],
+      "runtime": []
+    },
+    "manual_review": null
+  },
+  "history": [
+    {
+      "at": "2026-12-15T21:27:27+08:00",
+      "from": null,
+      "to": "planning",
+      "actor": "agent",
+      "note": "创建任务"
+    },
+    {
+      "at": "2026-12-15T21:29:10+08:00",
+      "from": "planning",
+      "to": "designing",
+      "actor": "unknown",
+      "note": "确认 PRD（prd.md）"
+    },
+    {
+      "at": "2026-12-15T21:32:30+08:00",
+      "from": "designing",
+      "to": "designing",
+      "actor": "unknown",
+      "note": "确认设计文档（design.md），停留 designing"
+    },
+    {
+      "at": "2026-12-15T21:32:44+08:00",
+      "from": "designing",
+      "to": "implementing",
+      "actor": "unknown",
+      "note": "确认实现计划（implement.md）"
+    },
+    {
+      "at": "2026-12-15T21:33:18+08:00",
+      "from": "implementing",
+      "to": "implementing",
+      "actor": "agent",
+      "note": "规范阅读留痕（result: read）"
+    },
+    {
+      "at": "2026-12-15T21:39:16+08:00",
+      "from": "implementing",
+      "to": "checking",
+      "actor": "unknown",
+      "note": "送检（能力降级 0 项），等待独立验收"
+    },
+    {
+      "at": "2026-12-15T21:43:30+08:00",
+      "from": "checking",
+      "to": "implementing",
+      "actor": "aof-verifier",
+      "note": "验收失败：验收1/2/3/4/6/7通过（13条落盘检查退出码与声明一致；e2e按声明口径单spec+CI兜底；反向grep命中均为store名/CSS class非名单；派生机制静态可证+fakeTool还原确认）。验收5未通过：后半grep拷贝到在ToolboxPanel.spec.js命中3处（:103用例标题、:114注释、:135-144 toolNames 8项id到name映射字面量），与真相源同构的名单字面量残留——真相源加第9项时该用例遍历panelStubClass硬编码8项不跟随、:130标题逐一切换8个工具数量硬编码，FR-02验收摘要spec内无8项名单字面量未完全达成",
+      "failure_kind": "incomplete"
+    },
+    {
+      "at": "2026-12-15T21:45:44+08:00",
+      "from": "implementing",
+      "to": "checking",
+      "actor": "unknown",
+      "note": "送检（能力降级 0 项），等待独立验收"
+    },
+    {
+      "at": "2026-12-15T21:49:30+08:00",
+      "from": "checking",
+      "to": "done",
+      "actor": "aof-verifier",
+      "note": "验收通过"
+    }
+  ],
+  "rev": 53
+}
