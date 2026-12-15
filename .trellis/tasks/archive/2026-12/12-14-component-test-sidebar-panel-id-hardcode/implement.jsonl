@@ -1,3 +1,0 @@
-{"file": "docs/spec/e2e-testing.md", "reason": "§12.4 侧边栏面板顺序同源守护现有契约，本任务扩双域须改写该节"}
-{"file": "docs/spec/test-stability.md", "reason": "前端单测超时/稳定性约束，改动 Home.spec.js 长文件时遵循"}
-{"file": "docs/agent-resources/conventions/testing-strategy.md", "reason": "前端测试分层与规范总纲"}
