@@ -2,7 +2,7 @@ module workbench
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.12
 
 require (
 	github.com/UserExistsError/conpty v0.1.4
