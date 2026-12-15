@@ -428,8 +428,8 @@ func TestDelegateWorktree_RespawnRecreatesWorktree(t *testing.T) {
 	if _, err := svc.RunChat(lookalike.ID, "不应重建", "default", ""); err != nil {
 		t.Fatalf("普通会话不应走 worktree 重建: %v", err)
 	}
-	if (*fakes)[0].gotDir != filepath.Join(parent.Cwd, chatWorktreeDirName, lookalikeID) {
-		t.Fatalf("形状相似但 ID 不符的路径不得重建: %s", (*fakes)[0].gotDir)
+	if wantLookalike := filepath.Join(parent.Cwd, chatWorktreeDirName, lookalikeID); !strings.EqualFold(normalizeTestPath(t, (*fakes)[0].gotDir), normalizeTestPath(t, wantLookalike)) {
+		t.Fatalf("形状相似但 ID 不符的路径不得重建: got %q want %q", (*fakes)[0].gotDir, wantLookalike)
 	}
 	if _, err := os.Stat((*fakes)[0].gotDir); !os.IsNotExist(err) {
 		t.Fatalf("不得为普通会话创建 worktree: %v", err)
@@ -450,8 +450,8 @@ func TestDelegateWorktree_RespawnRecreatesWorktree(t *testing.T) {
 	if _, err := svc.RunChat(sess.ID, "继续", "default", ""); err != nil {
 		t.Fatalf("respawn 失败: %v", err)
 	}
-	if len(*fakes) != 1 || (*fakes)[0].gotDir != childPath {
-		t.Fatalf("应在重建的独占 worktree 中 spawn: %+v", fakes)
+	if len(*fakes) != 1 || !strings.EqualFold(normalizeTestPath(t, (*fakes)[0].gotDir), normalizeTestPath(t, childPath)) {
+		t.Fatalf("应在重建的独占 worktree 中 spawn: got %q want %q", (*fakes)[0].gotDir, childPath)
 	}
 	if _, err := os.Stat(childPath); err != nil {
 		t.Fatalf("respawn 后 worktree 应存在: %v", err)
@@ -469,7 +469,7 @@ func TestDelegateWorktree_RespawnRecreatesWorktree(t *testing.T) {
 	rt := svc.sessions[sess.ID]
 	wtPath := rt.worktreePath
 	svc.mu.Unlock()
-	if wtPath != childPath {
+	if !strings.EqualFold(normalizeTestPath(t, wtPath), normalizeTestPath(t, childPath)) {
 		t.Fatalf("respawn 应登记 worktree 路径供退出回收: got %q want %q", wtPath, childPath)
 	}
 }
@@ -761,7 +761,7 @@ func TestDelegateWorktree_GrandchildCwd(t *testing.T) {
 		t.Fatalf("子会话 parentId 应为父会话 id: got %q want %q", childSess.ParentID, parent.ID)
 	}
 	childWt := (*fakes)[0].gotDir
-	if childSess.Cwd != childWt {
+	if !strings.EqualFold(normalizeTestPath(t, childSess.Cwd), normalizeTestPath(t, childWt)) {
 		t.Fatalf("子会话索引 Cwd 应为独占 worktree: got %q want %q", childSess.Cwd, childWt)
 	}
 
@@ -775,7 +775,7 @@ func TestDelegateWorktree_GrandchildCwd(t *testing.T) {
 	}
 	gcWt := (*fakes)[1].gotDir
 	wantGcWt := filepath.Join(childWt, chatWorktreeDirName, gc.ChildSessionID)
-	if gcWt != wantGcWt {
+	if !strings.EqualFold(normalizeTestPath(t, gcWt), normalizeTestPath(t, wantGcWt)) {
 		t.Fatalf("孙代 cwd 应为子 worktree 内独占目录: got %q want %q", gcWt, wantGcWt)
 	}
 	if _, err := os.Stat(gcWt); err != nil {
@@ -872,8 +872,8 @@ func TestDeleteChatSession_CascadeKillsChildSessions(t *testing.T) {
 		t.Fatalf("孙代 fake 进程 spawn 失败: %v", spawnErr)
 	}
 	gcFake := (*fakes)[2]
-	if gcFake.gotDir != gcWt {
-		t.Fatalf("孙代进程应在嵌套 worktree 中启动: got %s want %s", gcFake.gotDir, gcWt)
+	if !strings.EqualFold(normalizeTestPath(t, gcFake.gotDir), normalizeTestPath(t, gcWt)) {
+		t.Fatalf("孙代进程应在嵌套 worktree 中启动: got %q want %q", gcFake.gotDir, gcWt)
 	}
 
 	if err := svc.DeleteChatSession(parentID); err != nil {
