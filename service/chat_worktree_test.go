@@ -43,6 +43,29 @@ func readTestFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+// normalizeTestPath 消除 8.3 短名与大小写形态差异的路径归一（测试专用，
+// 不导出）。Windows CI 的 TMP 环境变量带 8.3 短名（如 C:\Users\RUNNER~1\...），
+// t.TempDir() 继承该形态，而 git 输出（rev-parse、gitdir 指针内容）恒为规范
+// 长名，裸字符串等值比对必不等；本机用户名 ≤8 字符无短名，仅 runner 机器可
+// 复现。两侧路径均为已存在目录，filepath.EvalSymlinks 在 Windows 展开 8.3 段
+// 并按实际存储形态统一大小写；归一失败（理论不达）回退原值，配合
+// strings.EqualFold 双保险（NTFS 路径不分大小写，Linux 归一后字面相等）。
+func normalizeTestPath(t *testing.T, path string) string {
+	t.Helper()
+	if normalized, err := filepath.EvalSymlinks(path); err == nil {
+		return normalized
+	}
+	return path
+}
+
+// assertSamePath 断言两路径指向同一目录（8.3 短名/大小写无关）。
+func assertSamePath(t *testing.T, got, want string) {
+	t.Helper()
+	if !strings.EqualFold(normalizeTestPath(t, got), normalizeTestPath(t, want)) {
+		t.Fatalf("路径应一致: got %s want %s", got, want)
+	}
+}
+
 // newWorktreeTestSvc 构造带 fake process 与真实 git worktree manager 的 svc，
 // 父会话是 t.TempDir() 下真实 git 仓（含一次基线提交）。
 func newWorktreeTestSvc(t *testing.T) (*ChatService, *capturedSink, string, *[]*fakeChatProcess) {
@@ -86,7 +109,7 @@ func TestDelegateWorktree_BasicContract(t *testing.T) {
 	}
 	worktreePath := (*fakes)[0].gotDir
 	wantPath := filepath.Join(sess.Cwd, chatWorktreeDirName, r.ChildSessionID)
-	if worktreePath != wantPath {
+	if !strings.EqualFold(normalizeTestPath(t, worktreePath), normalizeTestPath(t, wantPath)) {
 		t.Fatalf("子 cwd 应为独占 worktree: got %s want %s", worktreePath, wantPath)
 	}
 	if _, err := os.Stat(worktreePath); err != nil {
@@ -614,7 +637,7 @@ func TestDelegateWorktree_ParentIsLinkedWorktree(t *testing.T) {
 	// 子 worktree 目录为 <wt1根>/.worktree/<childID>
 	worktreePath := (*fakes)[0].gotDir
 	wantPath := filepath.Join(wt1, chatWorktreeDirName, r.ChildSessionID)
-	if worktreePath != wantPath {
+	if !strings.EqualFold(normalizeTestPath(t, worktreePath), normalizeTestPath(t, wantPath)) {
 		t.Fatalf("子 cwd 应为 <父worktree根>/.worktree/<childID>: got %s want %s", worktreePath, wantPath)
 	}
 	if _, err := os.Stat(worktreePath); err != nil {
@@ -630,7 +653,7 @@ func TestDelegateWorktree_ParentIsLinkedWorktree(t *testing.T) {
 		t.Fatalf("定位 wt1 exclude 失败: %v", err)
 	}
 	wantExclude := filepath.Join(repo, ".git", "info", "exclude")
-	if excludePath != wantExclude {
+	if !strings.EqualFold(normalizeTestPath(t, excludePath), normalizeTestPath(t, wantExclude)) {
 		t.Fatalf("exclude 应经 commondir 定位到主仓 common dir: got %s want %s", excludePath, wantExclude)
 	}
 	exclude := readTestFile(t, excludePath)
