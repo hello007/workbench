@@ -203,17 +203,20 @@ AssetsPanel 以 `v-show` 常驻挂载在 `Home.vue`（非 `v-if`），其子组�
 | 游离 DOM 传播盲区 | 未 `attachTo` 的 wrapper 不在文档树内，`trigger` 事件传播链**不含 window**——window 级捕获监听（如 contextmenu 收旧菜单）在单测中不可触达 | 该用例 `attachTo: document.body`；`window.dispatchEvent` 直派不经传播树不受影响 |
 | 实例泄漏污染计数 | 前序用例 wrapper 未卸载且开着菜单，残留 window 监听被同文件后续用例的全局事件派发连带触发（多实例 × 监听数的注销计数） | 文件级 `enableAutoUnmount(afterEach)` 兜底卸载（触发 onBeforeUnmount 注销） |
 
-### 12.4 侧边栏面板顺序同源（2026-11-20；2026-12-14 扩组件单测域）
+### 12.4 侧边栏面板顺序同源（2026-11-20；2026-12-14 扩组件单测域；2026-12-15 扩工具箱 tools 双真相源）
 
 **事故背景**：`f0cb6e5` 新增第 10 个面板（提示词）后，`frontend/e2e/sidebar-shortcuts.spec.js` 的 `DEFAULT_ORDER` 仍是 9 项、`toHaveLength(9)` 直接失败，直到任务 11-20-e2e-window 顺手修复。根因是「面板默认顺序」在业务侧与 E2E 侧各写一份，业务侧增删面板时测试侧无任何机制感知。**组件单测域同类事故**（12-14 任务）：`ActivityBar.spec.js` / `Home.spec.js` 各写一份 9 项名单（缺第 10/11 面板），靠 `normalizeSidebarOrder` 补齐缺项形成**假通过**——名单漂移被归一化掩盖，比 E2E 直接变红更隐蔽。
+
+**工具箱域同类漂移两次兑现**（2026-12-15，任务 2026-12-15-toolbox-tools-derived-spec）：`tools` 数组加第 8 项「音频提取」（7be01533）时，`ToolboxPanel.spec.js` 手工同步（改 5 处才恢复绿），E2E `toolbox-panel.spec.js` 同款 `toHaveCount(7)` 漏改 → CI 确定性失败（retry 3 次同值）。工具箱清单自此纳入同源派生与静态守护（下文「双真相源」）。
 
 **落地方案**：
 
 - **真相源拆零依赖模块**：`frontend/src/store/sidebarPanels.js` 独占 `SIDEBAR_PANELS`（`id + label`，数组序即默认顺序）与派生的 `SIDEBAR_DEFAULT_ORDER`；`settings.js` 仅导入并重新导出，公共导出与消费面不变。**不得直接 import `settings.js`**——它静态依赖 `vue` / `pinia` / `wailsjs` 生成产物，后者在 E2E 的 node 运行时无法解析（无扩展名、非入库）。
+- **工具箱双真相源（2026-12-15）**：`frontend/src/constants/toolboxTools.js` 独占 `TOOLBOX_TOOLS`（`{id, name}` 纯数据，数组序即清单渲染序），**必须零 import**（组件单测与 E2E 直接消费）；icon 与内容组件的运行时关联留在 `ToolboxPanel.vue` 内按 id 映射（`TOOLBOX_TOOL_VISUALS` 对象 + map 合成），不进真相源。id 稳定不可改名（E2E 语义定位与守护脚本依赖）。消费先例：`ToolboxPanel.spec.js`（数量 `TOOLBOX_TOOLS.length`、名单 `map(t => t.name)`）、`toolbox-panel.spec.js`（`toHaveCount(TOOLBOX_TOOLS.length)`）；单 id/单名语义定位（`hasText: '拷贝到'`）与「默认选中渲染序首项」下标 `[0]` 结构钉保留字面量。
 - **E2E 派生断言**：spec 从 `../src/store/sidebarPanels` 导入 `SIDEBAR_PANELS`，顺序、数量、`Alt+N` 目标、tooltip 文案全部派生（`panelAt(n)`）；另断言活动栏 `[data-panel-id]` 渲染序列 `toEqual(DEFAULT_ORDER)`。面板增删时用例自动跟随，零手工同步。
 - **组件单测同口径派生**（2026-12-14）：`ActivityBar` / `SettingsPanel` / `Home` / `settings` / `useSessionState` 各 spec 的名单、数量、`Alt+N` 位置断言、tooltip/顺序行 label 均自 `SIDEBAR_PANELS` / `SIDEBAR_DEFAULT_ORDER` 派生。**取舍依据**：被测契约是「组件渲染与快捷键映射 = 真相源全量同序」的结构契约，面板清单内容本身以真相源为产品决策记录，不在测试复述。**真产品决策保留字面量结构钉**：「Alt+1..9 固定映射仅覆盖前 9 位」（`sidebarShortcutIndex` 只认 1-9，数字 9 在真相源无机器表达）以下标断言保留；单 id 语义定位与逐面板高亮断言保留字面量。**自定义顺序构造**用 `head` 变量 + `SIDEBAR_DEFAULT_ORDER.filter(...)` 补齐（禁 9 项字面量名单依赖 normalize 补齐）。
-- **静态守护防回流**：`scripts/check-e2e-sidebar-panels.mjs` 扫描 `frontend/e2e/**` **与 `frontend/src` 全量**（CI 三步：`--selftest` + 默认 e2e + `frontend/src`），同一行出现 **≥3 个**已知面板 id 字符串字面量即判「又写了一份名单」并报 `file:line`；同时要求 `sidebar-shortcuts.spec.js` 必须从 `store/sidebarPanels` 导入真相源。阈值 3 使单 id 语义定位（`activityPanel(page, 'directory')`）与 2 项筛选条件放行。**豁免机制**：语义合法的 3+ id 行（去重测试输入、语义子集循环）加行内注释 `sidebar-panels-allow`（须附原因）显式跳行——opt-out 评审可见，宁误报不放过的精神不变。数量字面量（`toBe(11)`）不在扫描面，靠派生纪律与演练验证。
-- **自证与 CI**：脚本带 `--selftest`（注入违规/合规 fixture，含阈值边界、嵌套目录 `.ts`、收敛点未导入、豁免标记放行/无标记仍拦、真相源空/重复 id 共 13 用例）；CI 在 2.6 监听守护之后跑 `--selftest` + e2e + `frontend/src` 三步，本地 `npm run check:sidebar-panels`。形态与 §12.1 监听守护一致。
+- **静态守护防回流**：`scripts/check-e2e-sidebar-panels.mjs` 扫描 `frontend/e2e/**` **与 `frontend/src` 全量**（CI 三步：`--selftest` + 默认 e2e + `frontend/src`），同一行出现 **≥3 个**已知 id 字符串字面量（侧边栏面板与工具箱工具**双真相源合并清单**，2026-12-15 起后者纳入）即判「又写了一份名单」并报 `file:line`；收敛点双份——`sidebar-shortcuts.spec.js` 必须从 `store/sidebarPanels` 导入、`toolbox-panel.spec.js` 必须从 `constants/toolboxTools` 导入（仅 e2e 根下文件参与收敛点检查；组件单测靠名单拦截兜底）。阈值 3 使单 id 语义定位（`activityPanel(page, 'directory')`）与 2 项筛选条件放行。**豁免机制**：语义合法的 3+ id 行（去重测试输入、语义子集循环）加行内注释 `sidebar-panels-allow`（须附原因）显式跳行——opt-out 评审可见，宁误报不放过的精神不变。数量字面量（`toBe(11)`）不在扫描面，靠派生纪律与演练验证。
+- **自证与 CI**：脚本带 `--selftest`（注入违规/合规 fixture，含阈值边界、嵌套目录 `.ts`、侧边栏与工具箱两收敛点未导入、豁免标记放行/无标记仍拦、工具箱双源合并计数、真相源空/重复 id 共 17 用例）；CI 在 2.6 监听守护之后跑 `--selftest` + e2e + `frontend/src` 三步，本地 `npm run check:sidebar-panels`。形态与 §12.1 监听守护一致。
 
 **边界**：逐行正则不剥离注释（一行凑够 3 个 id 的注释同样报违规）；跨行数组（一行一个 id）不检测；只认真相源中已解析出的 id；`.vue` 不在扫描扩展名内。**验收演练**：临时向 `SIDEBAR_PANELS` 追加面板后组件单测须零修改全绿（12-14 任务以此抓出 `SettingsPanel.spec.js:355` 的 `toBe(11)` 数量钉漏网并修复）。
 

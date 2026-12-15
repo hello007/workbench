@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ToolboxPanel from '../ToolboxPanel.vue'
+import { TOOLBOX_TOOLS } from '../../constants/toolboxTools'
+
+// 工具名按 id 派生（禁名单字面量：真相源增删工具时断言自动跟随，见 e2e-testing.md §12.4）
+const toolNameById = Object.fromEntries(TOOLBOX_TOOLS.map((t) => [t.id, t.name]))
 
 vi.mock('element-plus', async () => {
   const actual = await vi.importActual('element-plus')
@@ -91,24 +95,15 @@ describe('ToolboxPanel', () => {
     }
   })
 
-  it('渲染标题栏与 8 个功能清单项', () => {
+  it('渲染标题栏与全部功能清单项（数量/名单自真相源派生，禁字面量）', () => {
     wrapper = createWrapper()
     expect(wrapper.find('.panel-header').text()).toContain('工具箱')
-    expect(wrapper.findAll('.toolbox-nav-item').length).toBe(8)
+    expect(wrapper.findAll('.toolbox-nav-item').length).toBe(TOOLBOX_TOOLS.length)
     const names = wrapper.findAll('.toolbox-nav-name').map((n) => n.text())
-    expect(names).toEqual([
-      '拷贝到',
-      '进程管理',
-      '端口占用',
-      'JSON/YAML 工具',
-      '环境变量',
-      'hosts 文件',
-      'PPT 拆分',
-      '音频提取'
-    ])
+    expect(names).toEqual(TOOLBOX_TOOLS.map((t) => t.name))
   })
 
-  it('默认选中首个工具（拷贝到）并渲染其内容面板', () => {
+  it(`默认选中首个工具（${TOOLBOX_TOOLS[0].name}）并渲染其内容面板`, () => {
     wrapper = createWrapper()
     expect(wrapper.find(panelStubClass.copyTo).exists()).toBe(true)
     // 其余面板不渲染（v-if 卸载切换）
@@ -119,36 +114,28 @@ describe('ToolboxPanel', () => {
 
   it('点击清单项切换右侧内容面板（弹窗化改为面板内嵌切换）', async () => {
     wrapper = createWrapper()
-    // 点「PPT 拆分」→ 渲染 PptSplitPanel、拷贝到面板卸载
-    const pptItem = wrapper.findAll('.toolbox-nav-item').find((el) => el.text().includes('PPT 拆分'))
+    // 点 pptSplit 清单项 → 渲染 PptSplitPanel、首个工具面板卸载（下标与名称均自
+    // 真相源派生，真相源顺序/改名调整时断言自动跟随）
+    const pptIndex = TOOLBOX_TOOLS.findIndex((t) => t.id === 'pptSplit')
+    const pptItem = wrapper.findAll('.toolbox-nav-item').find((el) => el.text().includes(toolNameById.pptSplit))
     await pptItem.trigger('click')
     expect(wrapper.find(panelStubClass.pptSplit).exists()).toBe(true)
     expect(wrapper.find(panelStubClass.copyTo).exists()).toBe(false)
-    expect(wrapper.findAll('.toolbox-nav-item')[6].classes()).toContain('is-active')
+    expect(wrapper.findAll('.toolbox-nav-item')[pptIndex].classes()).toContain('is-active')
 
-    // 点「进程管理」→ 再次切换
-    const processItem = wrapper.findAll('.toolbox-nav-item').find((el) => el.text().includes('进程管理'))
+    // 点 processManager 清单项 → 再次切换
+    const processItem = wrapper.findAll('.toolbox-nav-item').find((el) => el.text().includes(toolNameById.processManager))
     await processItem.trigger('click')
     expect(wrapper.find(panelStubClass.processManager).exists()).toBe(true)
     expect(wrapper.find(panelStubClass.pptSplit).exists()).toBe(false)
   })
 
-  it('逐一切换 8 个工具均渲染对应内容面板（全程无弹窗）', async () => {
+  it(`逐一切换 ${TOOLBOX_TOOLS.length} 个工具均渲染对应内容面板（全程无弹窗）`, async () => {
     wrapper = createWrapper()
     for (const [id, stubClass] of Object.entries(panelStubClass)) {
       const item = wrapper.findAll('.toolbox-nav-item').find((el) => {
         const key = Object.keys(panelStubClass).find((k) => panelStubClass[k] === stubClass)
-        const toolNames = {
-          copyTo: '拷贝到',
-          processManager: '进程管理',
-          portList: '端口占用',
-          jsonYamlTool: 'JSON/YAML',
-          envVars: '环境变量',
-          hosts: 'hosts',
-          pptSplit: 'PPT 拆分',
-          audioExtract: '音频提取'
-        }
-        return el.text().includes(toolNames[id])
+        return el.text().includes(toolNameById[id])
       })
       await item.trigger('click')
       expect(wrapper.find(stubClass).exists()).toBe(true)

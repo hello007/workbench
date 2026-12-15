@@ -11,6 +11,13 @@
 |------|--------|----------|--------|
 | `docs/agent-resources/troubleshooting/TS-002-claude-integration-test-env.md` | claude 集成测试 Not logged in / settings.json env 未注入 / 会话内 spawn 宿主 CLAUDE_CODE_* 污染 / 401 not authorized / ANTHROPIC_AUTH_TOKEN | 已审核 | 2027-05-24 |
 
+## 测试与 CI
+
+| 文档 | 关键字 | 审核状态 | 到期日 |
+|------|--------|----------|--------|
+| `docs/agent-resources/troubleshooting/TS-004-windows-ci-83-shortname-path-assert.md` | Windows CI 路径断言失败 / 8.3 短名 RUNNER~1 / t.TempDir 短名 git 长名 / 本地绿仅 CI Windows 挂 / EvalSymlinks 归一 | 已审核 | 2027-06-15 |
+| `docs/agent-resources/troubleshooting/TS-005-linux-enotdir-not-isnotexist.md` | 降级测试仅 Linux CI 失败 / 父路径是文件 open 报 not a directory / os.IsNotExist 不认 ENOTDIR / ERROR_PATH_NOT_FOUND 平台差 / errors.Is syscall.ENOTDIR 归一 | 已审核 | 2027-06-15 |
+
 ## 代码质量门禁
 
 | 文档 | 关键字 | 审核状态 | 到期日 |

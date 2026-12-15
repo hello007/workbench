@@ -1,31 +1,36 @@
-// E2E 侧边栏面板顺序同源静态守护（防 f0cb6e5 双份名单漂移回流，任务 11-20-e2e-sidebar-panels）。
+// E2E + 组件单测面板/工具清单同源静态守护（防 f0cb6e5 双份名单漂移回流，任务 11-20-e2e-sidebar-panels；
+// 2026-12-15 扩工具箱 tools 双真相源，任务 2026-12-15-toolbox-tools-derived-spec）。
 //
 // 背景：侧边栏默认面板顺序真相源是 frontend/src/store/sidebarPanels.js 的 SIDEBAR_PANELS，
 // 但 frontend/e2e/sidebar-shortcuts.spec.js 曾各写一份 DEFAULT_ORDER（9 项硬编码），
 // 新增第 10 个面板（提示词）后 spec 在 master 上直接变红，直到下一个任务顺手修复。
-// 治理策略：spec 从零依赖模块导入 SIDEBAR_PANELS 派生顺序/数量；本脚本拦截「再硬编码」。
+// 工具箱同类漂移两次兑现（2026-12-15）：tools 数组加第 8 项「音频提取」时
+// ToolboxPanel.spec.js 手工同步、e2e/toolbox-panel.spec.js 漏改致 CI 确定性失败。
+// 治理策略：spec 从零依赖模块导入真相源派生顺序/数量；本脚本拦截「再硬编码」。
 //
 // 检查项：
-//   1. 真相源可用性：frontend/src/store/sidebarPanels.js 的 `{ id: '<x>' }` 列表必须
-//      非空且无重复（解析失败 = 检查器失去依据，直接失败）。
-//   2. 硬编码名单：扫描目标目录下脚本文件，**同一行出现 ≥3 个已知面板 id 字符串字面量**
-//      即判定为「又写了一份名单」，报 file:line。阈值 3 使单 id 语义定位
-//      （activityPanel(page, 'directory')、筛选条件 ['stats', ...] 等）照常放行。
-//      豁免：语义合法的 3+ id 行（去重测试输入、语义子集循环）可加行内注释
+//   1. 真相源可用性：frontend/src/store/sidebarPanels.js（SIDEBAR_PANELS）与
+//      frontend/src/constants/toolboxTools.js（TOOLBOX_TOOLS）的 `{ id: '<x>' }` 列表
+//      均必须非空且无重复（解析失败 = 检查器失去依据，直接失败）。
+//   2. 硬编码名单：扫描目标目录下脚本文件，**同一行出现 ≥3 个已知 id 字符串字面量**
+//      （侧边栏面板 id 与工具箱工具 id 合并清单）即判定为「又写了一份名单」，报 file:line。
+//      阈值 3 使单 id 语义定位（activityPanel(page, 'directory')、筛选条件 ['stats', ...] 等）
+//      照常放行。豁免：语义合法的 3+ id 行（去重测试输入、语义子集循环）可加行内注释
 //      `sidebar-panels-allow`（须附原因说明）跳行放行——显式 opt-out，评审可见。
 //   3. 收敛点：目标目录下若存在 sidebar-shortcuts.spec.js，必须从
-//      `.../store/sidebarPanels` 导入 SIDEBAR_PANELS（改回自造常量即刻失败）。
+//      `.../store/sidebarPanels` 导入 SIDEBAR_PANELS；若存在 toolbox-panel.spec.js，
+//      必须从 `.../constants/toolboxTools` 导入 TOOLBOX_TOOLS（改回自造常量即刻失败）。
 //
 // 边界声明（有意不覆盖，命中需人工判断）：
 //   - 逐行正则匹配，不剥离注释与字符串字面量——一行里凑够 3 个 id 的注释同样报违规
 //     （宁误报不放过）；跨行数组字面量（一行一个 id）不检测
 //   - 扫描扩展名覆盖 .js/.jsx/.ts/.tsx/.mjs/.cjs/.mts/.cts，其他语言不检测
-//   - 只认 source 模块中解析出的 id；新增面板尚未写入 SIDEBAR_PANELS 时无从比对
+//   - 只认 source 模块中解析出的 id；新增面板/工具尚未写入真相源时无从比对
 //
 // 用法：
 //   node scripts/check-e2e-sidebar-panels.mjs                     # 默认源 + 扫描 frontend/e2e
 //   node scripts/check-e2e-sidebar-panels.mjs <dir>               # 扫描指定目录
-//   node scripts/check-e2e-sidebar-panels.mjs <dir> --source <f>  # 指定真相源（selftest 用）
+//   node scripts/check-e2e-sidebar-panels.mjs <dir> --source <f>  # 指定面板真相源（selftest 用）
 //   node scripts/check-e2e-sidebar-panels.mjs --selftest          # 注入违规/合规 fixture 自证
 //
 // 退出码：0 = 全部通过；1 = 存在违规（或扫描根/真相源不存在 / selftest 失败）。
@@ -93,17 +98,24 @@ function runCheck(targetDir, ids) {
     lines.forEach((line, index) => {
       if (line.includes(ALLOW_MARKER)) return; // 显式豁免行跳过（selftest 锁两形态）
       if (countIdLiterals(line, ids) >= HARD_CODE_THRESHOLD) {
-        violations.push(`${rel}:${index + 1}: 硬编码面板 id 名单 — ${line.trim()}`);
+        violations.push(`${rel}:${index + 1}: 硬编码面板/工具 id 名单 — ${line.trim()}`);
       }
     });
   }
 
-  // 收敛点：对应 spec 必须从零依赖模块导入真相源
+  // 收敛点：对应 spec 必须从零依赖模块导入真相源（侧边栏与工具箱两收敛点同构）
   const specPath = path.join(targetDir, 'sidebar-shortcuts.spec.js');
   if (fs.existsSync(specPath)) {
     const specText = fs.readFileSync(specPath, 'utf8');
     if (!/from\s+['"][^'"]*store\/sidebarPanels(?:\.js)?['"]/.test(specText)) {
       violations.push('sidebar-shortcuts.spec.js: 未从 store/sidebarPanels 导入 SIDEBAR_PANELS（改回自造常量的漂移入口）');
+    }
+  }
+  const toolboxSpecPath = path.join(targetDir, 'toolbox-panel.spec.js');
+  if (fs.existsSync(toolboxSpecPath)) {
+    const specText = fs.readFileSync(toolboxSpecPath, 'utf8');
+    if (!/from\s+['"][^'"]*constants\/toolboxTools(?:\.js)?['"]/.test(specText)) {
+      violations.push('toolbox-panel.spec.js: 未从 constants/toolboxTools 导入 TOOLBOX_TOOLS（改回自造常量的漂移入口）');
     }
   }
   return violations;
@@ -125,6 +137,16 @@ const FIXTURE_SOURCE = [
   "  { id: 'ai', label: 'AI 功能' },",
   "  { id: 'ai-chat', label: 'AI 对话' },",
   "  { id: 'todo', label: '临时待办' }",
+  "]",
+  ""
+].join('\n');
+
+// 工具箱真相源 fixture（与 frontend/src/constants/toolboxTools.js 同构：id + name）
+const FIXTURE_TOOLBOX_SOURCE = [
+  "export const TOOLBOX_TOOLS = [",
+  "  { id: 'copyTo', name: '拷贝到' },",
+  "  { id: 'portList', name: '端口占用' },",
+  "  { id: 'pptSplit', name: 'PPT 拆分' }",
   "]",
   ""
 ].join('\n');
@@ -189,6 +211,30 @@ function runSelftest() {
       },
       expect: 'pass',
     },
+    {
+      // 工具箱 id 与侧边栏 id 合并清单：同行 3 个工具箱 id 同样判「又写了一份名单」
+      desc: '工具箱 3 个已知 id 的名单行被拦（双真相源合并计数）',
+      files: { 'bad.js': "const tools = ['copyTo', 'portList', 'pptSplit']\n" },
+      expect: 'fail',
+    },
+    {
+      desc: '工具箱单 id 语义定位放行（阈值边界不因双源收紧）',
+      files: { 'ok.js': "panel.locator('.toolbox-nav-item').filter({ hasText: '拷贝到' })\nconst t = ['copyTo', 'portList']\n" },
+      expect: 'pass',
+    },
+    {
+      desc: '工具箱收敛点：toolbox spec 未导入真相源被拦',
+      files: { 'toolbox-panel.spec.js': "const tools = ['copyTo']\n" },
+      expect: 'fail',
+      expectHit: 'toolbox-panel.spec.js:',
+    },
+    {
+      desc: '工具箱收敛点：toolbox spec 已导入 TOOLBOX_TOOLS 放行',
+      files: {
+        'toolbox-panel.spec.js': "import { TOOLBOX_TOOLS } from '../src/constants/toolboxTools'\n",
+      },
+      expect: 'pass',
+    },
   ];
 
   let failed = 0;
@@ -196,12 +242,15 @@ function runSelftest() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-sidebar-panels-selftest-'));
     const e2eDir = path.join(dir, 'e2e');
     const sourceFile = path.join(dir, 'sidebarPanels.js');
+    const toolboxSourceFile = path.join(dir, 'toolboxTools.js');
     let violations = [];
     try {
       fs.mkdirSync(e2eDir, { recursive: true });
       fs.writeFileSync(sourceFile, FIXTURE_SOURCE);
+      fs.writeFileSync(toolboxSourceFile, FIXTURE_TOOLBOX_SOURCE);
       writeFixture(e2eDir, c.files);
-      violations = runCheck(e2eDir, parsePanelIds(sourceFile));
+      const ids = [...parsePanelIds(sourceFile), ...parsePanelIds(toolboxSourceFile)];
+      violations = runCheck(e2eDir, ids);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -269,19 +318,23 @@ for (let i = 0; i < args.length; i++) {
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultSource = path.resolve(scriptDir, '..', 'frontend', 'src', 'store', 'sidebarPanels.js');
+const defaultToolboxSource = path.resolve(scriptDir, '..', 'frontend', 'src', 'constants', 'toolboxTools.js');
 const sourceFile = path.resolve(sourceArg || defaultSource);
+const toolboxSourceFile = defaultToolboxSource;
 const targetDir = path.resolve(positional[0] || path.resolve(scriptDir, '..', 'frontend', 'e2e'));
 
-if (!fs.existsSync(sourceFile) || !fs.statSync(sourceFile).isFile()) {
-  console.error(`侧边栏面板顺序检查失败：真相源不存在 —— ${sourceFile}`);
-  process.exit(1);
+for (const [label, file] of [['面板真相源', sourceFile], ['工具箱真相源', toolboxSourceFile]]) {
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    console.error(`侧边栏面板顺序检查失败：${label}不存在 —— ${file}`);
+    process.exit(1);
+  }
 }
 if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
   console.error(`侧边栏面板顺序检查失败：扫描根不存在或不是目录 —— ${targetDir}`);
   process.exit(1);
 }
 
-const ids = parsePanelIds(sourceFile);
+const ids = [...parsePanelIds(sourceFile), ...parsePanelIds(toolboxSourceFile)];
 const idProblems = validateIds(ids);
 if (idProblems.length > 0) {
   console.error('侧边栏面板顺序检查失败：真相源异常');
@@ -293,8 +346,8 @@ const violations = runCheck(targetDir, ids);
 if (violations.length > 0) {
   console.error(`侧边栏面板顺序检查失败（${violations.length} 处）：\n`);
   for (const v of violations) console.error(`  - ${v}`);
-  console.error('\n顺序与数量断言请从 frontend/src/store/sidebarPanels.js 导入 SIDEBAR_PANELS 派生，禁在 E2E/组件单测内硬编码面板 id 名单');
+  console.error('\n顺序与数量断言请从真相源导入派生（SIDEBAR_PANELS ← store/sidebarPanels；TOOLBOX_TOOLS ← constants/toolboxTools），禁在 E2E/组件单测内硬编码面板/工具 id 名单');
   console.error('语义合法的 3+ id 行可加行内 sidebar-panels-allow 注释豁免（附原因）；规范见 docs/spec/e2e-testing.md §12.4');
   process.exit(1);
 }
-console.log(`侧边栏面板顺序检查通过：${targetDir} 无硬编码面板名单（真相源 ${ids.length} 项）`);
+console.log(`侧边栏面板顺序检查通过：${targetDir} 无硬编码面板/工具名单（真相源合并 ${ids.length} 项）`);

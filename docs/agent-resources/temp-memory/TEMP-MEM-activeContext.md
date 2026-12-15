@@ -19,11 +19,7 @@
 - **[技术债务名称]**：[简要描述代码、架构或文档中已知但暂未处理的技术债务及补齐建议]。
 -->
 
-<<<<<<< HEAD
-（当前无欠账）
-=======
-- **[组件单测硬编码侧边栏名单]**：`ActivityBar.spec.js:132/272/286`、`SettingsPanel.spec.js:810`、`Home.spec.js:1578` 各写一份面板 id 列表（部分仅 9 项，靠 `normalizeSidebarOrder` 补齐形成假通过），存在与 E2E 同类漂移风险；是否改为派生需先决定「字面量断言钉住产品决策」与「同源防漂移」的取舍，并据此决定是否把 `scripts/check-e2e-sidebar-panels.mjs` 扫描面扩展到组件单测。**同款风险已再次发生（2026-12-15）**：`ToolboxPanel.spec.js` 硬编码 7→8 工具数量与名单（tools 数组加第 8 项「音频提取」时 spec 手工同步、改 5 处才恢复绿），漂移已在真实变更中兑现一次——处置决策与上述条目合并考虑，工具箱 tools 数组宜纳入同源派生面。
->>>>>>> c855bea3e93910e5115f481bd101da10c0c611ba
+（当前无欠账——「组件单测硬编码侧边栏名单」条目已于 2026-12-15 清账：五处组件单测经核实均已派生（ActivityBar/SettingsPanel/Home）；工具箱 tools 漂移两次兑现后收敛为 `constants/toolboxTools.js` 单一真相源 + 守护脚本双源扩展，详见 `docs/spec/e2e-testing.md §12.4` 与任务 `2026-12-15-toolbox-tools-derived-spec`）
 
 ## 更新时机
 

@@ -37,6 +37,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
+import { TOOLBOX_TOOLS } from '../constants/toolboxTools'
 import { Connection, CopyDocument, Cpu, Document, Files, Guide, Headset, Key } from '@element-plus/icons-vue'
 import CopyToPanel from './CopyToPanel.vue'
 import ProcessManagerPanel from './ProcessManagerPanel.vue'
@@ -50,17 +51,21 @@ import ToolboxIcon from './icons/ToolboxIcon.vue'
 
 defineEmits(['close'])
 
-// ---- 工具项定义：id -> 内容组件映射（点清单项右侧切换，默认选中首个） ----
-const tools = [
-  { id: 'copyTo', name: '拷贝到', icon: CopyDocument, component: CopyToPanel },
-  { id: 'processManager', name: '进程管理', icon: Cpu, component: ProcessManagerPanel },
-  { id: 'portList', name: '端口占用', icon: Connection, component: PortListPanel },
-  { id: 'jsonYamlTool', name: 'JSON/YAML 工具', icon: Document, component: JsonYamlToolPanel },
-  { id: 'envVars', name: '环境变量', icon: Key, component: EnvVarPanel },
-  { id: 'hosts', name: 'hosts 文件', icon: Guide, component: HostsPanel },
-  { id: 'pptSplit', name: 'PPT 拆分', icon: Files, component: PptSplitPanel },
-  { id: 'audioExtract', name: '音频提取', icon: Headset, component: AudioExtractPanel }
-]
+// ---- 工具清单：id/name 清单真相源在 constants/toolboxTools.js（纯数据，组件
+// 单测与 E2E 同源派生消费）；本组件只按 id 关联运行时依赖（icon 与内容组件）。
+// 新增/删除工具改真相源清单一处 + 本映射一行，两 spec 与守护脚本自动跟随。
+const TOOLBOX_TOOL_VISUALS = {
+  copyTo: { icon: CopyDocument, component: CopyToPanel },
+  processManager: { icon: Cpu, component: ProcessManagerPanel },
+  portList: { icon: Connection, component: PortListPanel },
+  jsonYamlTool: { icon: Document, component: JsonYamlToolPanel },
+  envVars: { icon: Key, component: EnvVarPanel },
+  hosts: { icon: Guide, component: HostsPanel },
+  pptSplit: { icon: Files, component: PptSplitPanel },
+  audioExtract: { icon: Headset, component: AudioExtractPanel }
+}
+
+const tools = TOOLBOX_TOOLS.map((tool) => ({ ...tool, ...TOOLBOX_TOOL_VISUALS[tool.id] }))
 
 const activeToolId = ref('copyTo')
 const activeToolComponent = computed(() => tools.find((t) => t.id === activeToolId.value)?.component)

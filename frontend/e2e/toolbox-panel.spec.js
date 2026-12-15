@@ -25,6 +25,7 @@
  * 结构化 reject（对齐 Wails ErrorFormatter 的 {code, message} AppError 形态）。
  */
 import { test, expect, getWailsCalls, releaseDeferred, activityPanel, openPanel } from './fixtures'
+import { TOOLBOX_TOOLS } from '../src/constants/toolboxTools'
 
 /** 打开工具箱面板（data-panel-id="toolbox" 语义定位），移开鼠标防 tooltip 遮挡 */
 async function openToolbox(page) {
@@ -44,9 +45,10 @@ test.describe('工具箱：全窗口面板切换互斥', () => {
     await expect(page.locator('.main-panes')).toBeHidden()
     // 活动栏 active 态跟随
     await expect(activityPanel(page, 'toolbox')).toHaveClass(/is-active/)
-    // 左侧功能清单 8 工具，默认选中首个「拷贝到」
+    // 左侧功能清单数量自真相源派生（constants/toolboxTools.js，新增工具零修改
+    // 跟随），默认选中首个「拷贝到」
     const nav = panel.locator('.toolbox-nav-item')
-    await expect(nav).toHaveCount(8)
+    await expect(nav).toHaveCount(TOOLBOX_TOOLS.length)
     await expect(nav.filter({ hasText: '拷贝到' })).toHaveClass(/is-active/)
 
     // 关闭 → 切回 directory，三栏恢复
