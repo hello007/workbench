@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -89,12 +91,16 @@ func (l *OverviewOpenLog) Record(source string) {
 
 // ReadAll 只读解析全部记录，供判定日按 Date 聚合（或 T5 复用）使用。
 // 文件不存在返回空切片与 nil error；坏行跳过、空行跳过，与审计日志读侧容错一致。
+// ENOTDIR（父路径是文件，如 Record 写失败降级后立即 ReadAll）同样按「无记录」
+// 降级返回空：Linux 上 os.Open 对该形态报 ENOTDIR，os.IsNotExist 不认（Windows
+// 同形态报 ERROR_PATH_NOT_FOUND 被 IsNotExist 认），读侧须显式归一，否则
+// TestOverviewOpenLog_WriteFailureDegrades 仅在 Linux CI 失败。
 func (l *OverviewOpenLog) ReadAll() ([]OverviewOpenEntry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	f, err := os.Open(l.path)
-	if os.IsNotExist(err) {
+	if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
 		return []OverviewOpenEntry{}, nil
 	}
 	if err != nil {
