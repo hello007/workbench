@@ -11,6 +11,11 @@
             "type": "command",
             "command": "python .claude/hooks/inject-memory.py",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "python docs/agent-resources/tools/scripts/harness/hooks/inject-temp-memory-alerts.py",
+            "timeout": 30
           }
         ]
       },
@@ -51,6 +56,23 @@
             "command": "python .aof/scripts/task.py hook session-start"
           }
         ]
+      },
+      {
+        "matcher": "startup|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/load-workflow.js",
+            "timeout": 10,
+            "input": "stdin"
+          },
+          {
+            "type": "command",
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/load-adr-index.js",
+            "timeout": 10,
+            "input": "stdin"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -59,6 +81,17 @@
           {
             "type": "command",
             "command": "python .aof/scripts/task.py hook prompt"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node docs/agent-resources/tools/scripts/harness/hooks/check-convention-sync.js",
+            "timeout": 10
           }
         ]
       }
@@ -74,6 +107,17 @@
     }
   },
   "enabledPlugins": {
-    "absf-helper@ab-coding-plugins": true
-  }
+    "absf-helper@ab-coding-plugins": true,
+    "absf-base@ab-coding-plugins": true,
+    "absf-docs-manager@ab-coding-plugins": true
+  },
+  "permissions": {
+    "allow": [
+      "mcp__codegraph__*"
+    ],
+    "defaultMode": "auto"
+  },
+  "enabledMcpjsonServers": [
+    "codegraph"
+  ]
 }

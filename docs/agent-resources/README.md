@@ -1,8 +1,8 @@
 ---
-harnessVersion: 1.10.1
+harnessVersion: 1.12.0
 stack: mixed-generic-vue
-initMode: init
-initDate: "2026-11-05"
+initMode: update
+initDate: "2026-12-15"
 ---
 
 # agent-resources 目录导览
