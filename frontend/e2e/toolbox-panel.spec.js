@@ -44,9 +44,9 @@ test.describe('工具箱：全窗口面板切换互斥', () => {
     await expect(page.locator('.main-panes')).toBeHidden()
     // 活动栏 active 态跟随
     await expect(activityPanel(page, 'toolbox')).toHaveClass(/is-active/)
-    // 左侧功能清单 7 工具，默认选中首个「拷贝到」
+    // 左侧功能清单 8 工具，默认选中首个「拷贝到」
     const nav = panel.locator('.toolbox-nav-item')
-    await expect(nav).toHaveCount(7)
+    await expect(nav).toHaveCount(8)
     await expect(nav.filter({ hasText: '拷贝到' })).toHaveClass(/is-active/)
 
     // 关闭 → 切回 directory，三栏恢复
