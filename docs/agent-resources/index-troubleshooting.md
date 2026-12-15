@@ -9,7 +9,7 @@
  
 | 文档 | 关键字 | 审核状态 | 到期日 |
 |------|--------|----------|--------|
-| [claude-integration-test-env.md](troubleshooting/claude-integration-test-env.md) | claude 集成测试 Not logged in / settings.json env 未注入 / 会话内 spawn 宿主 CLAUDE_CODE_* 污染 / 401 not authorized / ANTHROPIC_AUTH_TOKEN | 已审核 | 2027-05-24 |
+| `docs/agent-resources/troubleshooting/TS-002-claude-integration-test-env.md` | claude 集成测试 Not logged in / settings.json env 未注入 / 会话内 spawn 宿主 CLAUDE_CODE_* 污染 / 401 not authorized / ANTHROPIC_AUTH_TOKEN | 已审核 | 2027-05-24 |
 
 ## 代码质量门禁
 
@@ -22,7 +22,7 @@
 
 | 文档 | 关键字 | 审核状态 | 到期日 |
 |------|--------|----------|--------|
-| [aof-migrate-slug-dedup-starts-at-2.md](troubleshooting/aof-migrate-slug-dedup-starts-at-2.md) | aof migrate 撞名序号 -2 起步 / 重复迁移假副本 / archive 归档目标已存在 / tasks/ 孤儿目录 | 已审核 | 2027-06-14 |
+| `docs/agent-resources/troubleshooting/TS-003-aof-migrate-slug-dedup-starts-at-2.md` | aof migrate 撞名序号 -2 起步 / 重复迁移假副本 / archive 归档目标已存在 / tasks/ 孤儿目录 | 已审核 | 2027-06-14 |
 
 ## 依赖与打包
 
@@ -35,7 +35,7 @@
 
 | 文档 | 关键字 | 审核状态 | 到期日 |
 |------|--------|----------|--------|
-| [webview2-blank-freeze.md](troubleshooting/webview2-blank-freeze.md) | 白屏假死 / 长运行前端猝死 / taskkill 恢复 | 已审核 | 2027-05-13 |
+| `docs/agent-resources/troubleshooting/TS-001-webview2-blank-freeze.md` | 白屏假死 / 长运行前端猝死 / taskkill 恢复 | 已审核 | 2027-05-13 |
 
 ## 审核规则
 

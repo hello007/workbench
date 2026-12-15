@@ -11,7 +11,7 @@ migrate 用源 Trellis task.json 的 `createdAt`（日期）与 `name` 生成 ao
 ```
 
 - 源目录名与 `name` 字段可能不同（如目录 `06-10-auto-update`、`name` 为 `auto-update`），以 `name` 为准做 slugify。
-- 撞名时序号从 `-2` 起步（见 [aof-migrate-slug-dedup-starts-at-2.md](../troubleshooting/aof-migrate-slug-dedup-starts-at-2.md)）。
+- 撞名时序号从 `-2` 起步（见 [aof-migrate-slug-dedup-starts-at-2.md](../troubleshooting/TS-003-aof-migrate-slug-dedup-starts-at-2.md)）。
 - 个别源目录名本身带序号（如 `frontend-visual-conventions-7`），迁移后保留为 id 的一部分，非重复副本。
 
 ## 归档分桶
