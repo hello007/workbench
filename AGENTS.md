@@ -18,7 +18,7 @@
 
 |层级|技术|版本|
 |---|---|---|
-|后端语言|Go|1.26.10|
+|后端语言|Go|1.26.12（toolchain，见 go.mod）|
 |桌面框架|Wails|v2.16.0|
 |前端框架|Vue 3 (Composition API)|3.5.44|
 |UI组件|Element Plus|2.14.5|
