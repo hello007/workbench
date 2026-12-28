@@ -200,9 +200,17 @@
               >
                 <div
                   class="todo-text"
-                  :class="{ 'is-expanded': expandedIDs.has(todo.id) }"
+                  :class="{ 'is-expanded': expandedIDs.has(todo.id), 'is-markdown': !!todoMarkdownHtml(todo.text) }"
                   :ref="setTextEl(todo.id)"
-                >{{ todo.text }}</div>
+                  @click="onTodoTextClick"
+                >
+                  <div
+                    v-if="todoMarkdownHtml(todo.text)"
+                    class="todo-markdown"
+                    v-html="todoMarkdownHtml(todo.text)"
+                  ></div>
+                  <template v-else>{{ todo.text }}</template>
+                </div>
               </div>
               <el-button
                 v-if="overflowIDs.has(todo.id)"
@@ -291,9 +299,17 @@
               >
                 <div
                   class="todo-text"
-                  :class="{ 'is-expanded': expandedIDs.has(todo.id) }"
+                  :class="{ 'is-expanded': expandedIDs.has(todo.id), 'is-markdown': !!todoMarkdownHtml(todo.text) }"
                   :ref="setTextEl(todo.id)"
-                >{{ todo.text }}</div>
+                  @click="onTodoTextClick"
+                >
+                  <div
+                    v-if="todoMarkdownHtml(todo.text)"
+                    class="todo-markdown"
+                    v-html="todoMarkdownHtml(todo.text)"
+                  ></div>
+                  <template v-else>{{ todo.text }}</template>
+                </div>
               </div>
               <el-button
                 v-if="overflowIDs.has(todo.id)"
@@ -475,6 +491,8 @@ import { formatRelativeTime, formatFullTime } from '../utils/formatTime'
 import { decodeBase64Utf8 } from '../utils/base64'
 import { parseTempTodoMarkdown } from '../utils/tempTodoImport'
 import { isTextOverflowing } from '../utils/todoTextOverflow'
+import { renderTodoMarkdown } from '../utils/todoMarkdown'
+import { openWebLink } from '../utils/webLink'
 import { focusInputAtEnd, isSaveShortcut } from '../utils/focusInput'
 import { useSettingsStore } from '../store/settings'
 import { useUiStore } from '../store/ui'
@@ -969,6 +987,29 @@ const removeTodo = async (todo, needConfirm) => {
   } finally {
     busyId.value = ''
   }
+}
+
+// 待办正文 Markdown 渲染结果缓存：键为原文，值为 HTML（空串表示非 Markdown）。
+// 列表重渲染（搜索键入、展开切换）频繁调用，命中缓存避免重复解析；
+// 缓存规模受已完成 500 条上限约束，超 1000 条整体清空防编辑产生的新文本堆积。
+const markdownHtmlCache = new Map()
+const todoMarkdownHtml = (text) => {
+  if (markdownHtmlCache.has(text)) return markdownHtmlCache.get(text)
+  const html = renderTodoMarkdown(text)
+  if (markdownHtmlCache.size >= 1000) markdownHtmlCache.clear()
+  markdownHtmlCache.set(text, html)
+  return html
+}
+
+// 正文区点击委托：仅拦截链接点击，经外链唯一出口 openWebLink 在系统浏览器打开；
+// 相对链接与锚点阻止默认导航（WebView2 内嵌跳转无地址栏），未命中原样返回不改变展开态。
+const onTodoTextClick = (event) => {
+  const a = event.target?.closest?.('a')
+  if (!a) return
+  event.preventDefault()
+  event.stopPropagation()
+  const href = (a.getAttribute('href') || '').trim()
+  if (href) openWebLink(href)
 }
 
 const copyText = async (text) => {
@@ -1493,6 +1534,112 @@ onMounted(async () => {
   -webkit-line-clamp: unset;
   overflow-y: auto;
   max-height: 50vh;
+}
+
+/* Markdown 正文：块级子元素下 -webkit-line-clamp 截断不可靠，改用 max-height 折叠
+   3 行高度（3 × 1.6 行高）；展开态沿用 .is-expanded 的 50vh 限高并放开横向滚动 */
+.todo-text.is-markdown {
+  display: block;
+  white-space: normal;
+  max-height: 4.8em;
+  overflow: hidden;
+}
+
+.todo-text.is-markdown.is-expanded {
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.todo-markdown {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.todo-markdown :deep(h1),
+.todo-markdown :deep(h2),
+.todo-markdown :deep(h3),
+.todo-markdown :deep(h4),
+.todo-markdown :deep(h5),
+.todo-markdown :deep(h6) {
+  margin: 0.4em 0 0.2em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.todo-markdown :deep(h1) { font-size: 16px; }
+.todo-markdown :deep(h2) { font-size: 15px; }
+.todo-markdown :deep(h3) { font-size: 14px; }
+.todo-markdown :deep(h4),
+.todo-markdown :deep(h5),
+.todo-markdown :deep(h6) { font-size: 13px; }
+
+.todo-markdown :deep(p) { margin: 0.3em 0; }
+
+.todo-markdown :deep(ul),
+.todo-markdown :deep(ol) {
+  margin: 0.3em 0;
+  padding-left: 1.4em;
+}
+
+.todo-markdown :deep(li) { margin: 0.1em 0; }
+
+.todo-markdown :deep(a) { color: var(--primary-color); }
+
+.todo-markdown :deep(blockquote) {
+  margin: 0.4em 0;
+  padding: 0.1em 0.8em;
+  border-left: 3px solid var(--primary-light);
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--primary-color) 5%, transparent);
+}
+
+.todo-markdown :deep(hr) {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 0.6em 0;
+}
+
+.todo-markdown :deep(code) {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.todo-markdown :deep(pre.hljs) {
+  margin: 0.5em 0;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  overflow-x: auto;
+}
+
+.todo-markdown :deep(pre.hljs code) {
+  padding: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.todo-markdown :deep(table) {
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  font-size: 12px;
+  width: max-content;
+  max-width: none;
+}
+
+.todo-markdown :deep(th),
+.todo-markdown :deep(td) {
+  border: 1px solid var(--border-color);
+  padding: 4px 10px;
+}
+
+.todo-markdown :deep(th) {
+  background: var(--bg-primary);
+  font-weight: 600;
 }
 
 .todo-expand-btn {

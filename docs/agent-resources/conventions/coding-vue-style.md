@@ -51,6 +51,7 @@ targets: [vue, store, composable]
 - **样式隔离策略**：
   - 业务页面组件声明 `<style scoped>` 避免样式全局污染；需覆盖 Element Plus 组件样式时统一使用 `:deep(.target-class)` 语法。
   - 主题与设计令牌优先引用全局 CSS 变量（`app.css` / `style.css` 中的 `--*` 令牌），禁止在组件内硬编码主题色值。
+- **块级内容折叠**：Markdown、表格、列表等块级内容的折叠禁用 `-webkit-line-clamp`（依赖 `display:-webkit-box`，对块级子元素截断不可靠），改用 `max-height` + `overflow:hidden`；截断判定用 `scrollHeight > clientHeight + 1`，展开态切 `overflow:auto` 并保留限高。
 
 ## 5. 跨组件状态共享（Composables 与 Provide / Inject）
 

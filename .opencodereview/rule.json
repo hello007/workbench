@@ -2,7 +2,7 @@
   "rules": [
     {
       "path": "frontend/src/**/*.vue",
-      "rule": "Vue 组件代码审查规则：\n1. SFC 排布：必须按 <script setup> → <template> → <style scoped> 排布；组件文件名 PascalCase，基础组件用 Base/App 前缀，单例组件用 The 前缀\n2. 禁止使用 Options API，必须使用 <script setup> 组合式写法\n3. Props 必须通过 defineProps 完整声明类型与默认值，禁止裸用未声明 props；defineEmits 必须显式声明事件名\n4. 第三方实例（ECharts、CodeMirror、xterm 等）必须用 shallowRef/markRaw，严禁深度代理\n5. 严禁直接解构 reactive 或 props（丢失响应性），必须用 toRefs/toRef\n6. computed 必须是无副作用只读纯函数，严禁内部修改状态或发起异步请求\n7. 主题样式必须引用全局 CSS 变量，禁止硬编码主题色值；覆盖 Element Plus 样式统一用 :deep() 语法\n8. 严禁空 catch 块；关键业务操作必须 try-catch 局部降级",
+      "rule": "Vue 组件代码审查规则：\n1. SFC 排布：必须按 <script setup> → <template> → <style scoped> 排布；组件文件名 PascalCase，基础组件用 Base/App 前缀，单例组件用 The 前缀\n2. 禁止使用 Options API，必须使用 <script setup> 组合式写法\n3. Props 必须通过 defineProps 完整声明类型与默认值，禁止裸用未声明 props；defineEmits 必须显式声明事件名\n4. 第三方实例（ECharts、CodeMirror、xterm 等）必须用 shallowRef/markRaw，严禁深度代理\n5. 严禁直接解构 reactive 或 props（丢失响应性），必须用 toRefs/toRef\n6. computed 必须是无副作用只读纯函数，严禁内部修改状态或发起异步请求\n7. 主题样式必须引用全局 CSS 变量，禁止硬编码主题色值；覆盖 Element Plus 样式统一用 :deep() 语法\n8. 块级内容（Markdown、表格、列表）折叠禁用 -webkit-line-clamp（对块级子元素截断不可靠），改用 max-height + overflow:hidden；截断判定用 scrollHeight > clientHeight + 1，展开态切 overflow:auto 并保留限高\n9. 严禁空 catch 块；关键业务操作必须 try-catch 局部降级",
       "merge_system_rule": true
     },
     {

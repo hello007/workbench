@@ -1,7 +1,7 @@
 # 临时待办契约（侧边栏「临时待办」）
 
 > 剪贴板快速记录、选中文本存档、转提示词、Markdown 导出与导入的跨层契约。
-> 最后更新：2026-11-28 · 来源任务：11-09-temp-todo-workspace（一期）、11-10-temp-todo-phase2（二期导出）、11-10-markdown（三期导入）、11-11-temp-todo-editor-dialog（全屏编辑）、11-11-temp-todo-ui-polish（视觉重构）、11-12-todo-prompt-editor-ux（编辑焦点与快捷键）、11-28-temp-todo-tag-filter-pending-only（标签栏默认只统计未完成）
+> 最后更新：2026-12-28 · 来源任务：11-09-temp-todo-workspace（一期）、11-10-temp-todo-phase2（二期导出）、11-10-markdown（三期导入）、11-11-temp-todo-editor-dialog（全屏编辑）、11-11-temp-todo-ui-polish（视觉重构）、11-12-todo-prompt-editor-ux（编辑焦点与快捷键）、11-28-temp-todo-tag-filter-pending-only（标签栏默认只统计未完成）、12-28-temp-todo-markdown-preview（Markdown 预览）
 
 ---
 
@@ -166,3 +166,17 @@
 | 复位链 | `clearTags()` 只清标签筛选，**不复位** `includeCompleted`；导入成功与概览下钻的复位链同样保留用户当前统计范围 |
 | 排序 | 按出现条数降序、同条数按名称码点升序，口径变化不改变排序规则 |
 | 空态 | 统计口径为 0 时沿用现有空态文案，不新增提示 |
+
+## 10. Markdown 预览（12-28）
+
+| 项 | 契约 |
+|---|---|
+| 识别单点 | `frontend/src/utils/todoMarkdown.js` `isMarkdownText(text)`：命中围栏代码块、GFM 表格分隔行（本行与上一行均含 `|`）、ATX 标题（`#` 后带空格）、引用（`>` 后带空格）、任务列表（`- [ ]`）任一强特征即判定；否则弱特征（无序列表 / 有序列表 / 行内代码 / 加粗 / Markdown 链接）每类整篇至多 1 分，累计 ≥2 判定。普通编号清单、`#标签`、裸 URL、文件路径不触发 |
+| 渲染单点 | `renderTodoMarkdown(text)`：独立 markdown-it 实例（`html:false`、`linkify:true`、`breaks:true`）+ highlight.js（语言注册与 `chatMarkdown.js` 同套，未识别语言回退 `plaintext`）；**禁复用 `chatMarkdown.js`**（其围栏定制会向待办注入 chat-question /「在终端执行」）。未命中识别或渲染异常返回空串 |
+| 组件接入 | `TempTodoPanel.vue` 待办区与已完成区：`todoMarkdownHtml(text)` 命中时渲染 `.todo-markdown`（`v-html`），否则原纯文本节点；`Map<text, html>` 缓存（空串同样缓存，超 1000 条清空） |
+| 折叠 | Markdown 条目 `.todo-text.is-markdown` 用 `max-height:4.8em` + `overflow:hidden` 折叠（块级子元素下 `-webkit-line-clamp` 不可靠），展开态 `.is-expanded` 沿用 50vh 限高并 `overflow:auto`；截断判定沿用 `isTextOverflowing` 与 `refreshOverflow` |
+| 样式 | `.todo-markdown` 子元素样式在 `TempTodoPanel.vue` scoped `:deep()` 内，颜色全部走 CSS 变量；表格 `width: max-content` 横向滚动；`pre.hljs` 用 `--bg-primary` 底与边框，token 颜色沿用 `FilePreviewRenderer.vue` 非 scoped 全局 `.hljs-*` |
+| 外链 | 正文 `.todo-text` 点击委托 `onTodoTextClick`：命中 `a` 即 `preventDefault` + `stopPropagation`，取 `href` 经 `openWebLink` 唯一出口（http(s) 守卫）；相对链接与锚点不导航 |
+| 原文不变 | 复制正文、转提示词、删除确认摘要、编辑草稿、搜索与标签均使用 `todo.text` 原文 |
+| 测试锚点 | `todoMarkdown.spec.js`：强特征五类、弱特征阈值、反例、CRLF、表格/代码高亮/HTML 转义/`javascript:` 链接/未识别语言；`TempTodoPanel.spec.js`「Markdown 预览」组：两区渲染、纯文本不受影响、折叠切换、复制与转提示词原文、外链委托与相对链接 |
+| 非目标 | 不渲染 mermaid / frontmatter / TOC，不提供渲染/源码切换，不做编辑态预览，不新增依赖 |

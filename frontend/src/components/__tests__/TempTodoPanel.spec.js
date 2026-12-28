@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   addMany: vi.fn(),
   openFile: vi.fn(),
   readFileBytes: vi.fn(),
+  openWebLink: vi.fn(() => true),
   browserChannel: false
 }))
 
@@ -57,6 +58,11 @@ vi.mock('../../../wailsjs/go/main/App', () => ({
 // 浏览器/桌面模式判定：用例内翻转 mocks.browserChannel 驱动降级分支
 vi.mock('../../transport', () => ({
   isBrowserChannel: () => mocks.browserChannel
+}))
+
+// 外链唯一出口：断言传入 href，不触碰真实 runtime
+vi.mock('../../utils/webLink', () => ({
+  openWebLink: (...a) => mocks.openWebLink(...a)
 }))
 
 vi.mock('@element-plus/icons-vue', () => {
@@ -174,6 +180,8 @@ beforeEach(() => {
   mocks.readFileBytes.mockResolvedValue({ path: '', name: '', size: 0, tooLarge: false })
   mocks.browserChannel = false
   overflow.value = false
+  mocks.openWebLink.mockReset()
+  mocks.openWebLink.mockReturnValue(true)
 })
 
 afterEach(() => {
@@ -1319,5 +1327,105 @@ describe('TempTodoPanel - 左侧标签栏筛选', () => {
     } finally {
       delete Element.prototype.scrollIntoView
     }
+  })
+})
+
+describe('TempTodoPanel - Markdown 预览', () => {
+  const tableText = '| 仓库 | 路径 |\n| --- | --- |\n| asgf | D:/work |'
+  const markdownTodos = () => [
+    { id: 'md-1', text: tableText, tags: [], createdAt: now, completedAt: null },
+    { id: 'plain-1', text: '普通文本', tags: [], createdAt: now - 1000, completedAt: null },
+    { id: 'md-done', text: tableText, tags: [], createdAt: now - 2000, completedAt: now - 500 }
+  ]
+
+  it('待办区 Markdown 条目渲染表格，纯文本条目保持原文', async () => {
+    mocks.list.mockResolvedValue(markdownTodos())
+    const wrapper = await mountPanel()
+
+    const mdItem = wrapper.find('[data-todo-id="md-1"]')
+    expect(mdItem.find('.todo-text').classes()).toContain('is-markdown')
+    expect(mdItem.find('.todo-markdown table').exists()).toBe(true)
+    expect(mdItem.find('.todo-markdown thead').text()).toContain('仓库')
+    expect(mdItem.find('.todo-markdown tbody').text()).toContain('asgf')
+    expect(mdItem.find('.todo-text').text()).not.toContain('| 仓库 |')
+
+    const plainItem = wrapper.find('[data-todo-id="plain-1"]')
+    expect(plainItem.find('.todo-text').classes()).not.toContain('is-markdown')
+    expect(plainItem.find('.todo-markdown').exists()).toBe(false)
+    expect(plainItem.find('.todo-text').text()).toBe('普通文本')
+  })
+
+  it('已完成区同样渲染 Markdown', async () => {
+    mocks.list.mockResolvedValue(markdownTodos())
+    const wrapper = await mountPanel()
+    await openCompleted(wrapper)
+
+    const done = wrapper.find('[data-todo-id="md-done"]')
+    expect(done.find('.todo-text').classes()).toContain('is-markdown')
+    expect(done.find('.todo-markdown table').exists()).toBe(true)
+  })
+
+  it('Markdown 条目被截断时显示展开按钮并可切换展开态', async () => {
+    overflow.value = true
+    mocks.list.mockResolvedValue(markdownTodos())
+    const wrapper = await mountPanel()
+
+    const item = wrapper.find('[data-todo-id="md-1"]')
+    expect(item.find('.todo-text').classes()).toContain('is-markdown')
+    expect(item.find('.todo-text').classes()).not.toContain('is-expanded')
+    expect(item.find('[data-action="toggle-expand"]').exists()).toBe(true)
+
+    await item.find('[data-action="toggle-expand"]').trigger('click')
+    expect(item.find('.todo-text').classes()).toContain('is-expanded')
+    expect(item.find('[data-action="toggle-expand"]').text()).toContain('收起')
+  })
+
+  it('复制正文与转提示词仍使用 Markdown 原文', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    const origin = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    try {
+      mocks.list.mockResolvedValue(markdownTodos())
+      const wrapper = await mountPanel()
+
+      await wrapper.find('[data-todo-id="md-1"] [data-action="copy"]').trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledWith(tableText)
+
+      await wrapper.find('[data-todo-id="md-1"] [data-action="to-prompt"]').trigger('click')
+      expect(useUiStore().todoPromptRequest).toMatchObject({ text: tableText })
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { value: origin, configurable: true })
+    }
+  })
+
+  it('点击渲染后的 http 链接经 openWebLink 外开并阻止默认导航', async () => {
+    mocks.list.mockResolvedValue([
+      { id: 'link-1', text: '# 标题\n\n[文档](https://example.com/docs)', tags: [], createdAt: now, completedAt: null }
+    ])
+    const wrapper = await mountPanel()
+
+    const a = wrapper.find('[data-todo-id="link-1"] .todo-markdown a')
+    expect(a.exists()).toBe(true)
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    a.element.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(mocks.openWebLink).toHaveBeenCalledWith('https://example.com/docs')
+  })
+
+  it('相对链接阻止默认导航并交出口守卫拒绝（不产生内嵌跳转）', async () => {
+    mocks.list.mockResolvedValue([
+      { id: 'rel-1', text: '# 标题\n\n[本地](./other.md)', tags: [], createdAt: now, completedAt: null }
+    ])
+    const wrapper = await mountPanel()
+
+    const a = wrapper.find('[data-todo-id="rel-1"] .todo-markdown a')
+    expect(a.exists()).toBe(true)
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    a.element.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(mocks.openWebLink).toHaveBeenCalledWith('./other.md')
   })
 })
