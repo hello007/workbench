@@ -1,0 +1,257 @@
+{
+  "schema_version": 3,
+  "parent": null,
+  "id": "2026-12-28-temp-todo-markdown-preview",
+  "slug": "temp-todo-markdown-preview",
+  "title": "临时待办支持 Markdown 预览",
+  "status": "done",
+  "blocked_from": null,
+  "created_at": "2026-12-28T15:53:24+08:00",
+  "updated_at": "2026-12-28T19:19:32+08:00",
+  "owner": null,
+  "branch": null,
+  "engine": "claude_code",
+  "capability_profile": {
+    "context_injection": "hook",
+    "verification": "subagent",
+    "command_surface": "slash"
+  },
+  "capability_grading": {
+    "skills_assembly": "full",
+    "command_surface": "full",
+    "hook_events": "full",
+    "sub_agents": "full"
+  },
+  "meta": {
+    "specsLocate": {
+      "at": "2026-12-28T18:53:33+08:00",
+      "result": "read",
+      "checklist": "implement.md 必读检查单"
+    },
+    "distill": {
+      "at": "2026-12-28T19:19:32+08:00",
+      "by": "agent",
+      "files": [
+        "docs/agent-resources/conventions/coding-vue-style.md"
+      ],
+      "skipped": 0,
+      "reason": ""
+    }
+  },
+  "progress_notes": [
+    {
+      "at": "2026-12-28T18:58:58+08:00",
+      "by": "agent",
+      "text": "实现完成：新增 todoMarkdown.js 识别/渲染单点与单测；TempTodoPanel 两区接入 v-html 渲染、外链委托、折叠样式；docs/spec/temp-todo.md §10、README、AGENTS 同步；todoMarkdown 23 项 + TempTodoPanel 83 项 + 全量 3307 项单测通过，npm run build 通过"
+    },
+    {
+      "at": "2026-12-28T19:02:38+08:00",
+      "by": "agent",
+      "text": "主 agent 复核：抽查 todoMarkdown.js catch 降级 debug.warn 与 TempTodoPanel.spec.js 剪贴板 mock，与子 agent 报告一致；验收 passed，状态 done"
+    }
+  ],
+  "artifacts": {
+    "prd": {
+      "path": "prd.md",
+      "approved_at": "2026-12-28T18:50:43+08:00",
+      "approved_by": null,
+      "sha256": "7d79f593e5bccaf16707a39002adb5aefffd99ef1b87e82c998c54b5a62bc5c4"
+    },
+    "design": {
+      "path": "design.md",
+      "approved_at": "2026-12-28T18:53:06+08:00",
+      "approved_by": null,
+      "sha256": "9e734242c47e1f61674f2ce60af40d5918933a5fcd77a8d822d1f9e70b647a52"
+    },
+    "implement": {
+      "path": "implement.md",
+      "approved_at": "2026-12-28T18:53:15+08:00",
+      "approved_by": null,
+      "sha256": "b1054cb1bbfa03020a5945d2e670445379e5c07a468892f34f6ead69ff314ca0"
+    }
+  },
+  "verification": {
+    "status": "passed",
+    "by": "aof-verifier",
+    "at": "2026-12-28T19:02:20+08:00",
+    "notes": "AC-01/02：todoMarkdown.spec.js 强特征五类+空值/CRLF 与反例（编号清单/#标签/纯文本/URL/中文标点/路径）通过；AC-03：表格 table/thead/tbody、hljs 高亮+未识别语言回退 plaintext、html:false 转义 <script> 用例通过；AC-04/05/06/07：TempTodoPanel.spec.js 新增用例覆盖两区 .todo-markdown、纯文本回退、折叠切换、复制/转提示词原文、openWebLink+preventDefault，javascript: 由 todoMarkdown.spec.js（不产出 href）+ openWebLink 守卫覆盖；AC-08：npm test 与 npm run build 退出码均 0；AC-09：docs/spec/temp-todo.md §10『Markdown 预览（12-28）』存在，README/AGENTS 已同步且 AGENTS 新增行 233 字符合规。改动均在 7 文件范围内，无范围外文件或多余抽象。",
+    "submitted_session": "261760f3-a29a-457d-ba20-feeee976ab85",
+    "executor": "subagent",
+    "checks_mode": "deterministic",
+    "checks_degrade_reason": null,
+    "checks": [
+      {
+        "id": "识别与渲染单测",
+        "desc": "",
+        "command": "cd frontend && npx vitest run src/utils/__tests__/todoMarkdown.spec.js",
+        "expect": "exit=0，全部 PASS",
+        "required": true
+      },
+      {
+        "id": "组件单测",
+        "desc": "",
+        "command": "cd frontend && npx vitest run src/components/__tests__/TempTodoPanel.spec.js",
+        "expect": "exit=0，全部 PASS",
+        "required": true
+      },
+      {
+        "id": "前端全量单测",
+        "desc": "",
+        "command": "cd frontend && npm test",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "前端构建",
+        "desc": "",
+        "command": "cd frontend && npm run build",
+        "expect": "exit=0",
+        "required": true
+      },
+      {
+        "id": "渲染模块单点存在",
+        "desc": "",
+        "command": "grep -c \"export function isMarkdownText\\|export function renderTodoMarkdown\" frontend/src/utils/todoMarkdown.js",
+        "expect": "输出 2",
+        "required": true
+      },
+      {
+        "id": "组件接入渲染与外链",
+        "desc": "",
+        "command": "grep -c \"todo-markdown\\|onTodoTextClick\\|openWebLink\" frontend/src/components/TempTodoPanel.vue",
+        "expect": "输出 >=3",
+        "required": true
+      },
+      {
+        "id": "不改 chatMarkdown",
+        "desc": "",
+        "command": "grep -c \"chat-question\\|cmd-run\" frontend/src/utils/todoMarkdown.js",
+        "expect": "输出 0",
+        "required": false
+      },
+      {
+        "id": "契约文档同步",
+        "desc": "",
+        "command": "grep -c \"Markdown\" docs/spec/temp-todo.md",
+        "expect": "输出 >=1",
+        "required": true
+      }
+    ],
+    "check_results": [
+      {
+        "id": "识别与渲染单测",
+        "exit_code": 0,
+        "at": "2026-12-28T18:59:09+08:00",
+        "note": " | \u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite: |   - ESM syntax in a file loaded as CommonJS (vitest.config.js:1:1). Use a `.mjs` extension or set `\"type\": \"module\"` in the closest package.json | Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.\u001b[39m"
+      },
+      {
+        "id": "组件单测",
+        "exit_code": 0,
+        "at": "2026-12-28T18:59:17+08:00",
+        "note": " | \u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite: |   - ESM syntax in a file loaded as CommonJS (vitest.config.js:1:1). Use a `.mjs` extension or set `\"type\": \"module\"` in the closest package.json | Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.\u001b[39m"
+      },
+      {
+        "id": "前端全量单测",
+        "exit_code": 0,
+        "at": "2026-12-28T19:00:22+08:00",
+        "note": "Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package | Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package | Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package | Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package"
+      },
+      {
+        "id": "前端构建",
+        "exit_code": 0,
+        "at": "2026-12-28T19:00:26+08:00",
+        "note": "(!) Some chunks are larger than 500 kB after minification. Consider: | - Using dynamic import() to code-split the application | - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting | - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\u001b[39m"
+      },
+      {
+        "id": "渲染模块单点存在",
+        "exit_code": 0,
+        "at": "2026-12-28T19:00:26+08:00",
+        "note": "2"
+      },
+      {
+        "id": "组件接入渲染与外链",
+        "exit_code": 0,
+        "at": "2026-12-28T19:00:26+08:00",
+        "note": "35"
+      },
+      {
+        "id": "不改 chatMarkdown",
+        "exit_code": 1,
+        "at": "2026-12-28T19:00:26+08:00",
+        "note": "0"
+      },
+      {
+        "id": "契约文档同步",
+        "exit_code": 0,
+        "at": "2026-12-28T19:00:27+08:00",
+        "note": "14"
+      }
+    ],
+    "failure_kind": null,
+    "capability_snapshot": {
+      "at": "2026-12-28T18:58:58+08:00",
+      "platform": "claude_code",
+      "seams": {
+        "skills_assembly": "full",
+        "command_surface": "full",
+        "hook_events": "full",
+        "sub_agents": "full"
+      },
+      "degraded": [],
+      "runtime": []
+    },
+    "manual_review": null
+  },
+  "history": [
+    {
+      "at": "2026-12-28T15:53:24+08:00",
+      "from": null,
+      "to": "planning",
+      "actor": "agent",
+      "note": "创建任务"
+    },
+    {
+      "at": "2026-12-28T18:50:43+08:00",
+      "from": "planning",
+      "to": "designing",
+      "actor": "unknown",
+      "note": "确认 PRD（prd.md）"
+    },
+    {
+      "at": "2026-12-28T18:53:06+08:00",
+      "from": "designing",
+      "to": "designing",
+      "actor": "unknown",
+      "note": "确认设计文档（design.md），停留 designing"
+    },
+    {
+      "at": "2026-12-28T18:53:15+08:00",
+      "from": "designing",
+      "to": "implementing",
+      "actor": "unknown",
+      "note": "确认实现计划（implement.md）"
+    },
+    {
+      "at": "2026-12-28T18:53:33+08:00",
+      "from": "implementing",
+      "to": "implementing",
+      "actor": "agent",
+      "note": "规范阅读留痕（result: read）"
+    },
+    {
+      "at": "2026-12-28T18:58:58+08:00",
+      "from": "implementing",
+      "to": "checking",
+      "actor": "unknown",
+      "note": "送检（能力降级 0 项），等待独立验收"
+    },
+    {
+      "at": "2026-12-28T19:02:20+08:00",
+      "from": "checking",
+      "to": "done",
+      "actor": "aof-verifier",
+      "note": "验收通过"
+    }
+  ],
+  "rev": 27
+}

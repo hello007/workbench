@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "task_id": "2026-12-28-temp-todo-markdown-preview",
+  "generated_at": "2026-12-28T19:20:55+08:00",
+  "source": "transcript",
+  "sessions": [
+    "261760f3-a29a-457d-ba20-feeee976ab85"
+  ],
+  "missing_sessions": [],
+  "corrupt_lines": 0,
+  "subagent_files": 1,
+  "main": {
+    "tokens": {
+      "input": 595427,
+      "output": 140636,
+      "cache_creation": 0,
+      "cache_read": 29194496,
+      "total": 736063
+    },
+    "turns": 7,
+    "tools": {
+      "Agent": 1,
+      "AskUserQuestion": 4,
+      "Bash": 75,
+      "Edit": 25,
+      "Read": 9,
+      "Skill": 4,
+      "Write": 6
+    },
+    "duration": {
+      "first_ts": "2026-12-28T07:52:50.636000+00:00",
+      "last_ts": "2026-12-28T11:20:54.366000+00:00",
+      "wall_seconds": 12483.73
+    }
+  },
+  "subagent": {
+    "tokens": {
+      "input": 286869,
+      "output": 40246,
+      "cache_creation": 0,
+      "cache_read": 2370560,
+      "total": 327115
+    },
+    "turns": 1,
+    "tools": {
+      "Bash": 25,
+      "Read": 6
+    },
+    "duration": {
+      "first_ts": "2026-12-28T11:00:43.179000+00:00",
+      "last_ts": "2026-12-28T11:02:29.393000+00:00",
+      "wall_seconds": 106.214
+    }
+  },
+  "subagent_by_type": {
+    "aof-verifier": {
+      "tokens": {
+        "input": 286869,
+        "output": 40246,
+        "cache_creation": 0,
+        "cache_read": 2370560,
+        "total": 327115
+      },
+      "turns": 1,
+      "tools": {
+        "Bash": 25,
+        "Read": 6
+      },
+      "duration": {
+        "first_ts": "2026-12-28T11:00:43.179000+00:00",
+        "last_ts": "2026-12-28T11:02:29.393000+00:00",
+        "wall_seconds": 106.214
+      }
+    }
+  }
+}
