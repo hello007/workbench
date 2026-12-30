@@ -664,20 +664,22 @@ const handleGlobalKeydown = (e) => {
 
   if (!workspaceStore.selectedNode) return
   if (!(e.ctrlKey || e.metaKey)) return
+  if (e.altKey || e.shiftKey) return
 
   const tag = e.target.tagName
   if (tag === 'INPUT' || tag === 'TEXTAREA') return
 
-  if (e.key === 'c') {
+  const key = (e.key || '').toLowerCase()
+  if (key === 'c') {
     // 预览区选中文本时，交还浏览器原生复制，避免被劫持为复制文件路径
     const selection = window.getSelection()
     if (selection && selection.toString()) return
     e.preventDefault()
     handleCopy(workspaceStore.selectedNode)
-  } else if (e.key === 'x') {
+  } else if (key === 'x') {
     e.preventDefault()
     handleCut(workspaceStore.selectedNode)
-  } else if (e.key === 'v') {
+  } else if (key === 'v') {
     // 素材管理面板内无粘贴语义：全局 Ctrl+V 只服务工作目录文件树，素材面板激活
     // 时不阻止默认也不向工作区树投递——否则用户在素材树选中的目录会被忽略，
     // 粘贴落到用户没在看的「工作目录」树选中节点（串台）

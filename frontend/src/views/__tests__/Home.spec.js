@@ -1583,6 +1583,69 @@ describe('Home.vue - handler 分支补充', () => {
     expect(ReadFromSystemClipboard).toHaveBeenCalled()
   })
 
+  // ---- CapsLock 开启（大写 e.key）兼容 + Shift/Alt 组合键不误触 ----
+
+  it('CapsLock 开启时 Ctrl+C/X/V（大写 e.key）均正常触发复制/剪切/粘贴', async () => {
+    const ws = useWorkspaceStore()
+    ws.selectedNode = { type: 'file', name: 'a.go', path: 'D:\\workspace\\a.go' }
+    useUiStore().activePanel = 'directory'
+    const { CopyToSystemClipboard, CutToSystemClipboard, ReadFromSystemClipboard } = await import('../../../wailsjs/go/main/App')
+    CopyToSystemClipboard.mockClear()
+    CutToSystemClipboard.mockClear()
+    ReadFromSystemClipboard.mockClear()
+    const getSelectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '' })
+
+    try {
+      const copyEvent = keyEvent({ key: 'C', ctrlKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(copyEvent)
+      expect(copyEvent.preventDefault).toHaveBeenCalled()
+      expect(ws.clipboard.mode).toBe('copy')
+      expect(CopyToSystemClipboard).toHaveBeenCalledWith('D:\\workspace\\a.go')
+
+      const cutEvent = keyEvent({ key: 'X', ctrlKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(cutEvent)
+      expect(cutEvent.preventDefault).toHaveBeenCalled()
+      expect(ws.clipboard.mode).toBe('cut')
+      expect(CutToSystemClipboard).toHaveBeenCalledWith('D:\\workspace\\a.go')
+
+      const pasteEvent = keyEvent({ key: 'V', ctrlKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(pasteEvent)
+      expect(pasteEvent.preventDefault).toHaveBeenCalled()
+      expect(ReadFromSystemClipboard).toHaveBeenCalled()
+    } finally {
+      getSelectionSpy.mockRestore()
+    }
+  })
+
+  it('带 Shift 或 Alt 修饰键的 Ctrl+Shift+C/V / Ctrl+Alt+C 不误触发文件复制粘贴', async () => {
+    const ws = useWorkspaceStore()
+    ws.selectedNode = { type: 'file', name: 'a.go', path: 'D:\\workspace\\a.go' }
+    useUiStore().activePanel = 'directory'
+    const { CopyToSystemClipboard, ReadFromSystemClipboard } = await import('../../../wailsjs/go/main/App')
+    CopyToSystemClipboard.mockClear()
+    ReadFromSystemClipboard.mockClear()
+    const getSelectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '' })
+
+    try {
+      const shiftCopy = keyEvent({ key: 'C', ctrlKey: true, shiftKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(shiftCopy)
+      expect(shiftCopy.preventDefault).not.toHaveBeenCalled()
+      expect(CopyToSystemClipboard).not.toHaveBeenCalled()
+
+      const shiftPaste = keyEvent({ key: 'V', ctrlKey: true, shiftKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(shiftPaste)
+      expect(shiftPaste.preventDefault).not.toHaveBeenCalled()
+      expect(ReadFromSystemClipboard).not.toHaveBeenCalled()
+
+      const altCopy = keyEvent({ key: 'c', ctrlKey: true, altKey: true, preventDefault: vi.fn() })
+      wrapper.vm.handleGlobalKeydown(altCopy)
+      expect(altCopy.preventDefault).not.toHaveBeenCalled()
+      expect(CopyToSystemClipboard).not.toHaveBeenCalled()
+    } finally {
+      getSelectionSpy.mockRestore()
+    }
+  })
+
   // ---- Alt+数字侧边栏面板切换（顺序可自定义，编号跟随当前顺序）----
 
   it('Alt+数字按当前顺序切换面板', () => {
